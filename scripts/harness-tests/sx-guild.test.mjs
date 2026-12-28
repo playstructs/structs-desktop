@@ -63,6 +63,9 @@ await all(
     const w = await at('#guild/rivalry', { mcp_diplomacy: refuse('Guild server unreachable') });
     check('a failed reading says so, and is never a row of zeros', /unreachable/i.test(room(w)) && !/0gwe took/.test(room(w)), room(w).slice(0, 300));
     const n = await at('#guild/rivalry', { desktop_account_context: { player_id: '1-194', name: 'Meridian', guild_id: null }, terminal_guild_admin_overview: refuse('You are not in a guild.') });
+    /* The record's `lost` and `destroyed` are ships; only `landed`, `repelled` and `defeated` are raids. */
+    const m = (kind, side, count) => ({ kind, side, count, ours: '1-1', theirs: '1-2' }), q = w.ConsoleGuild.sides({ marks: [m('lost', 'on', 7), m('destroyed', 'by', 5), m('landed', 'by', 2), m('repelled', 'on', 3), m('landed', 'on', 1), m('defeated', 'by', 4)] }), us = q.us[0], them = q.them[0];
+    check('a ship we lost is their kill, never a raid they won', us.won === 5 && us.lost === 5 && us.ships === 5 && them.won === 5 && them.lost === 5 && them.ships === 7, JSON.stringify(q));
     check('with no guild it says so and shows the way in', /JOIN|FOUND/.test(room(n)) && !/undefined|null/.test(room(n)), room(n).slice(0, 300));
   },
 );

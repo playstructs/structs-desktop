@@ -30,10 +30,12 @@
   const guildName = id => known.guilds[id] || id;
   const person = id => { const n = P.nameOf(id); return n && n !== id ? n : known.players[id] ? Shell.named(known.players[id], id) : id; };
   const place = id => { const n = K.places.label(id); if (n === id && !K.places.known(id)) K.places.need([id]); return n; };
+  /* A planet nobody has named yet is left out of a sentence: its id says nothing there, and the row opens it. */
+  const onto = (word, id) => (place(id) === id ? '' : ' ' + word + ' ' + place(id));
   function named(id) {
     id = String(none(id) ? '' : id);
     if (PLAYER.test(id)) return person(id); if (PLANET.test(id)) return place(id); if (/^0-\d+$/.test(id)) return guildName(id);
-    if (/^5-\d+$/.test(id) && known.structs[id]) return K.structName(known.structs[id], true) || known.structs[id];
+    if (/^5-\d+$/.test(id) && known.structs[id]) return K.structName(known.structs[id]) || known.structs[id];
     const p = behind(id); if (p) return PLAYER.test(p) ? person(p) : p; return ADDRESS.test(id) ? id.slice(0, 10) + '…' + id.slice(-4) : id;
   }
   /* An address is its player: the backend labels it "Name (1-23)"; an older one called your own "primary", which is no name. */
@@ -42,18 +44,18 @@
   const said = id => (PLAYER.test(String(id)) || ADDRESS.test(String(id)) ? named(id) : low(up(named(id))));
   const denom = dn => { const q = known.denoms[dn]; return (q && (q.display_name || q.base_name)) || (dn === 'ualpha' ? 'Alpha' : String(dn || '').replace(/^uguild\./, 'token of ')); };
   const STATE = v => { const n = Number(v); return n & 32 ? 'destroyed' : n & 4 ? 'on' : n & 2 ? 'off' : 'being built'; };
-  const hull = f => { const id = (f.detail || {}).struct_id; return id ? low(up(named(id))) : 'A struct'; };
+  const hull = f => { const id = (f.detail || {}).struct_id; const n = id ? named(id) : ''; return n && !/^\d+-\d+$/.test(n) ? low(up(n)) : 'A struct'; };
   const mw = v => K.watts(v).textContent;
   /* What one signal says, as a sentence. */
   function says(f) {
-    const d = f.detail || {}, c = f.category, on = planet(f), at_ = on ? ' on ' + place(on) : '', was = num(d.value_old_p) === null ? d.value_old : d.value_old_p, now = num(d.value_p) === null ? d.value : d.value_p;
+    const d = f.detail || {}, c = f.category, on = planet(f), home = on && who(f) ? person(who(f)) : '', at_ = on ? (home && /^['’]s planet$/i.test(place(on).slice(home.length)) && place(on).toLowerCase().startsWith(home.toLowerCase()) ? ' at home' : onto('on', on)) : '', was = num(d.value_old_p) === null ? d.value_old : d.value_old_p, now = num(d.value_p) === null ? d.value : d.value_p;
     if (c === 'raid_status') return (d.status ? K.raidEnd && !/^(initiated|ongoing|shieldsVulnerable)$/.test(d.status) ? low(K.raidEnd(d.status).result) : 'Raid ' + (d.status === 'initiated' ? 'started' : d.status === 'shieldsVulnerable' ? 'has the shields down' : 'under way') : 'Raid') + at_;
     if (c === 'block_raid_start') return Number(d.block) ? 'Raid proof opened' + at_ : 'Raid over' + at_;
     if (c === 'struct_attack') { const s = Array.isArray(d.eventAttackShotDetail) ? d.eventAttackShotDetail : [], k = s.filter(z => z && z.targetDestroyed).length; return (s.length ? many(s.length, 'shot') : 'Shots') + ' fired' + (k ? ', ' + many(k, 'struct') + ' destroyed' : '') + at_; }
     if (/ore_mine_start$/.test(c)) return (Number(d.block) ? 'Mining started' : 'Mining ended') + at_; if (/ore_refine_start$/.test(c)) return (Number(d.block) ? 'Refining started' : 'Refining ended') + at_;
-    if (/build_start$/.test(c)) return (Number(d.block) ? 'Build started' : 'Build over') + at_;
+    if (/build_start$/.test(c)) return (Number(d.block) ? 'Build started' : 'Build ended') + at_;
     if (c === 'struct_status') return hull(f) + ' ' + STATE(d.status) + at_; if (c === 'struct_health') return grew(f) && Number(d.health_old) === 0 ? hull(f) + ' finished' + at_ : hull(f) + ' health ' + n0(d.health) + (none(d.health_old) ? '' : ', was ' + n0(d.health_old)) + at_;
-    if (c === 'fleet_depart') return PLANET.test(d.destination || '') ? 'Fleet left for ' + place(d.destination) : 'Fleet left' + at_; if (c === 'fleet_arrive') return 'Fleet arrived' + at_;
+    if (c === 'fleet_depart') return PLANET.test(d.destination || '') ? 'Fleet left' + onto('for', d.destination) : 'Fleet left' + at_; if (c === 'fleet_arrive') return 'Fleet arrived' + at_;
     if (c === 'shield_change') return 'Shield ' + n0(d.planetary_shield) + (none(d.planetary_shield_old) ? '' : ', was ' + n0(d.planetary_shield_old)) + at_;
     if (c === 'struct_defense_add') return hull(f) + ' guards another' + at_; if (c === 'struct_defense_remove') return hull(f) + ' stops guarding' + at_;
     if (d.denom && num(d.amount) !== null) {
@@ -118,8 +120,8 @@
       if (!v || !Array.isArray(v.raids)) return X.swap(R, C.headline('RAIDS'), Live.state.raids.err ? K.empty('NOT READ') : K.empty('READING'));
       const on = v.raids.filter(q => q.live && !q.stale).sort((a, b) => (ore(b.planet_id) || 0) - (ore(a.planet_id) || 0)), done = v.raids.filter(q => !q.live).sort((a, b) => b.updated_ms - a.updated_ms), row = (q, now) => {
         const x = at(door('sy-dev', person(q.attacker) + ' raids ' + place(q.planet_id), () => (now && q.our_side !== 'none' ? Shell.go('#war/fights/' + q.planet_id) : Shell.open(q.planet_id))), 'raid ' + q.planet_id + q.updated_ms), end = K.raidEnd ? K.raidEnd(q.status) : null, got = num(q.seized_ore), o = now ? ore(q.planet_id) : got || null;
-        x.append(C.pface(q.attacker, 28), words(cut(K.L(up(person(q.attacker)), P.own(q.attacker) ? 'primary' : q.our_side === 'defender' ? 'destructive' : '')), cut(small(now ? 'Raids ' + place(q.planet_id) : low((end && end.result) || q.status) + ', ' + K.ago(q.updated_ms).toLowerCase() + ' ago', now && q.our_side === 'defender' ? 'destructive' : 'hint'))));
-        if (o !== null) { const e = el('span', 'sy-ore'); e.append(P.figure(el('span', 'fr-n'), n0(o)), small(now ? 'ore at stake' : 'ore taken', 'hint')); x.append(e); } return x;
+        x.append(C.pface(q.attacker, 28), words(cut(K.L(up(person(q.attacker)), P.own(q.attacker) ? 'primary' : q.our_side === 'defender' ? 'destructive' : '')), (w => { w.classList.add('wr-two'); return w; })(small((now ? 'Raids ' + place(q.planet_id) : low((end && end.result) || q.status) + ', ' + K.ago(q.updated_ms).toLowerCase() + ' ago') + (o === null ? '' : ', ' + n0(o) + (now ? 'g ore at stake' : 'g ore taken')), now && q.our_side === 'defender' ? 'destructive' : 'hint'))));
+        return x;
       };
       for (const q of on) body.append(row(q, true)); if (!on.length) body.append((n => { n.classList.add('sy-pad'); return n; })(small('Nobody is raiding', 'hint')));
       if (done.length) { body.append(C.headline('LAST TO END')); for (const q of done.slice(0, 12)) body.append(row(q, false)); }

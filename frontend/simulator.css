@@ -65,6 +65,7 @@ body[data-popped] #sim-popbar { display: flex; }
 /* Side panel pieces the kit has no word for. */
 .sim-enc { cursor: pointer; gap: 0; padding: var(--spacing-xs) var(--spacing-sm); white-space: nowrap; }
 .ln.sx-chips.sx-nowrap { flex-wrap: nowrap; flex: none; align-self: auto; }
+.ln.sx-chips.sx-nowrap[data-chips=level] { gap: var(--spacing-xs); }
 #sx-root label.sui-input-text.sim-num { flex: none; width: 24px; }
 #sx-root label.sui-input-text.sim-num > input { width: 100%; min-width: 0; box-sizing: border-box; text-align: center; }
 #sim-left label.sui-input-text input[type=text] { padding: var(--spacing-xs) 0; flex-basis: auto; }

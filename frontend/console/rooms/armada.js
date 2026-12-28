@@ -16,7 +16,7 @@
   const el = K.el, C = Paint.colour, num = Live.pure.num, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), { s: small, face, n0 } = F;
   const PLAYER = /^1-\d{1,9}$/;
   const U = () => window.StructsUnits, ore = v => (v === null || v === undefined ? '—' : U() ? U().fmtScale(v, 'ore') : n0(v));
-  const low = t => { t = String(t || ''); return t ? t[0].toUpperCase() + t.slice(1).toLowerCase() : ''; };
+  const low = K.low;
   const err = e => String((e && e.message) || e || 'Unavailable');
   const many = (n, one, more) => n0(n) + ' ' + (n === 1 ? one : more || one + 's');
   /* 38 min, 8.1 h, 2.4 d */

@@ -268,6 +268,12 @@ pub struct Snapshot {
     /// not an object). Counted, never silently absorbed; a refresh with more
     /// than one in a thousand is refused as a broken feed.
     pub rejected_rows: u64,
+    /// Last session's copy brought up to date at launch by an incremental read
+    /// (see `catch_up`), while the full walk behind it still runs. Good enough
+    /// to LOOK for work in; never the answer a signature or a window rests on,
+    /// since a value that went to zero while the app was closed left no trace.
+    #[serde(skip)]
+    pub caught_up: bool,
 }
 
 /// Outcome of applying one GRASS frame.
@@ -547,29 +553,40 @@ impl Snapshot {
         fleet_rows: &[Value],
     ) -> Snapshot {
         let mut s = Snapshot::default();
-        use crate::mcp::types::{ObjectId, ObjectKind, PlayerId};
-        for r in struct_rows {
-            // The ingest edge: shapes and ids are parsed here, once, and
-            // nowhere downstream. A row that does not deserialise (a slot or
-            // type that is not a number) is refused and counted.
+        s.add_structs(struct_rows);
+        fill_attr_rows(&mut s.struct_attrs, struct_attr_rows, &mut s.rejected_rows);
+        fill_attr_rows(&mut s.planet_attrs, planet_attr_rows, &mut s.rejected_rows);
+        fill_attr_rows(&mut s.grid, grid_rows, &mut s.rejected_rows);
+        add_entities(&mut s.players, player_rows, crate::mcp::types::ObjectKind::Player, &mut s.rejected_rows);
+        add_entities(&mut s.planets, planet_rows, crate::mcp::types::ObjectKind::Planet, &mut s.rejected_rows);
+        add_entities(&mut s.fleets, fleet_rows, crate::mcp::types::ObjectKind::Fleet, &mut s.rejected_rows);
+        s
+    }
+
+    /// Struct rows in the LCD's shape. The ingest edge: shapes and ids are
+    /// parsed here, once, and nowhere downstream. A row that does not
+    /// deserialise (a slot or type that is not a number) is refused and counted.
+    fn add_structs(&mut self, rows: &[Value]) {
+        use crate::mcp::types::{ObjectId, PlayerId, StructId};
+        for r in rows {
             let Some(row) = frame::parse::<frame::StructIn>(r) else {
-                s.rejected_rows += 1;
+                self.rejected_rows += 1;
                 continue;
             };
-            let Ok(sid) = crate::mcp::types::StructId::parse(&row.id) else {
-                s.rejected_rows += 1;
+            let Ok(sid) = StructId::parse(&row.id) else {
+                self.rejected_rows += 1;
                 continue;
             };
             if !row.owner.is_empty() && PlayerId::parse(&row.owner).is_err() {
-                s.rejected_rows += 1;
+                self.rejected_rows += 1;
                 continue;
             }
             if !row.location_id.is_empty() && ObjectId::parse(&row.location_id).is_err() {
-                s.rejected_rows += 1;
+                self.rejected_rows += 1;
                 continue;
             }
             let id = sid.to_string();
-            s.structs.insert(
+            self.structs.insert(
                 id.clone(),
                 StructRow {
                     id,
@@ -582,24 +599,6 @@ impl Snapshot {
                 },
             );
         }
-        fill_attr_rows(&mut s.struct_attrs, struct_attr_rows, &mut s.rejected_rows);
-        fill_attr_rows(&mut s.planet_attrs, planet_attr_rows, &mut s.rejected_rows);
-        fill_attr_rows(&mut s.grid, grid_rows, &mut s.rejected_rows);
-        for (store, rows, kind) in [
-            (&mut s.players, player_rows, ObjectKind::Player),
-            (&mut s.planets, planet_rows, ObjectKind::Planet),
-            (&mut s.fleets, fleet_rows, ObjectKind::Fleet),
-        ] {
-            for r in rows {
-                match ObjectId::parse(&str_of(r, "id")) {
-                    Ok(o) if o.kind == kind => {
-                        store.insert(o.to_string(), r.clone());
-                    }
-                    _ => s.rejected_rows += 1,
-                }
-            }
-        }
-        s
     }
 
     /// Fold an INCREMENTAL read (rows the indexer changed since the last
@@ -1454,6 +1453,19 @@ fn select_frames_after<'a>(
         .collect()
 }
 
+/// Player, planet or fleet rows, kept whole by id; a row of another kind is
+/// refused and counted.
+fn add_entities(store: &mut HashMap<String, Value>, rows: &[Value], kind: crate::mcp::types::ObjectKind, rejected: &mut u64) {
+    for r in rows {
+        match crate::mcp::types::ObjectId::parse(&str_of(r, "id")) {
+            Ok(o) if o.kind == kind => {
+                store.insert(o.to_string(), r.clone());
+            }
+            _ => *rejected += 1,
+        }
+    }
+}
+
 /// Attribute rows (`{attributeId, value}`) into an index-per-object store,
 /// setting only the index each row names. The one ingest for attribute rows,
 /// whether a full walk or an incremental read.
@@ -1520,6 +1532,18 @@ fn keep_live_slots(held: &mut Value, old: &Value, structs: &HashMap<String, Stru
 // head start, never a source of truth.
 const SNAPSHOT_CACHE: &str = "perception_snapshot";
 static RESTORE_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static RESTORE_DONE: AtomicBool = AtomicBool::new(false);
+
+/// The saved copy is 150 MB of JSON: a second or two to read. Bounded.
+async fn wait_for_restore() {
+    restore_in_background();
+    for _ in 0..80 {
+        if RESTORE_DONE.load(Ordering::SeqCst) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+}
 
 fn restore_in_background() {
     if RESTORE_STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -1528,12 +1552,14 @@ fn restore_in_background() {
     std::thread::Builder::new()
         .name("perception-restore".into())
         .spawn(|| {
-            let Some(saved) = crate::mcp::cache_store::load::<Snapshot>(SNAPSHOT_CACHE) else { return };
-            if let Ok(mut g) = CURRENT.write() {
-                if g.is_none() {
-                    *g = Some(saved);
+            if let Some(saved) = crate::mcp::cache_store::load::<Snapshot>(SNAPSHOT_CACHE) {
+                if let Ok(mut g) = CURRENT.write() {
+                    if g.is_none() {
+                        *g = Some(saved);
+                    }
                 }
             }
+            RESTORE_DONE.store(true, Ordering::SeqCst);
         })
         .ok();
 }
@@ -1718,6 +1744,9 @@ pub(crate) fn refresh_interval_for(feed_authoritative: bool, feed_break_ms: f64,
 /// guard (scan freshness, pre-sign trust) scales from this, so a snapshot
 /// that is deliberately kept longer is not mistaken for a missed refresh.
 pub fn refresh_interval_ms(s: &Snapshot) -> f64 {
+    if s.caught_up {
+        return REFRESH_EVERY_MS;
+    }
     let interval = refresh_interval_for(
         crate::mcp::grass_native::authoritative(),
         crate::mcp::grass_native::last_break_ms() as f64,
@@ -1839,9 +1868,18 @@ async fn walk_guild_delta(client: &CosmosClient, path: &str, since: i64) -> Resu
 /// taken (and, when due, the unstreamed planet fields walked whole). Errors
 /// send the caller to a full walk.
 async fn delta_refresh(client: &CosmosClient, t0: f64) -> Result<Snapshot, String> {
-    let mut snap = with_snapshot(|s| s.clone()).ok_or("no snapshot to refresh incrementally")?;
-    let since = snap.taken_unix_s as i64 - DELTA_OVERLAP_S;
+    let snap = with_snapshot(|s| s.clone()).ok_or("no snapshot to refresh incrementally")?;
     let planet_full = t0 - snap.planet_attrs_based_ms >= PLANET_ATTR_FULL_MS;
+    bring_up_to_date(client, snap, t0, planet_full, true).await
+}
+
+/// `snap` plus every row changed since it was taken; `planet_full` walks the
+/// planet attributes whole as well.
+/// `short_gap` = the copy is minutes old, so an answer the size of the store
+/// can only mean the route ignored `updated_since`. After hours away that many
+/// rows may really have changed.
+async fn bring_up_to_date(client: &CosmosClient, mut snap: Snapshot, t0: f64, planet_full: bool, short_gap: bool) -> Result<Snapshot, String> {
+    let since = snap.taken_unix_s as i64 - DELTA_OVERLAP_S;
     let planet_walk = async {
         if planet_full {
             walk_guild_list(client, "/api/planet-attribute/all").await
@@ -1870,7 +1908,7 @@ async fn delta_refresh(client: &CosmosClient, t0: f64) -> Result<Snapshot, Strin
     if !planet_full {
         checks.push(("planet-attribute", pa.0.len(), snap.planet_attrs.len()));
     }
-    if let Some((name, rows, store)) = checks.iter().find(|(_, r, s)| delta_ignored_filter(*r, *s)) {
+    if let Some((name, rows, store)) = checks.iter().find(|(_, r, s)| short_gap && delta_ignored_filter(*r, *s)) {
         DELTA_UNSUPPORTED.store(true, Ordering::Relaxed);
         return Err(format!("{name} answered {rows} rows of {store} to updated_since — the route ignores it; full walks from now on"));
     }
@@ -1901,6 +1939,97 @@ async fn delta_refresh(client: &CosmosClient, t0: f64) -> Result<Snapshot, Strin
     snap.taken_unix_s = t0 / 1000.0;
     DELTA_ROWS.fetch_add(folded as u64, Ordering::Relaxed);
     Ok(snap)
+}
+
+/* ── Catching up at launch ───────────────────────────────────────────────
+ *
+ * A full walk takes minutes (335 s measured 2026-12-26), and until it landed
+ * every loop's first scans read the chain player by player. Last session's
+ * copy is on disk, so the first refresh of a run first reads what changed
+ * since that was saved — seconds — and installs the result for the loops to
+ * scan while the full walk runs behind it.
+ *
+ * What it cannot know: rows the indexer DELETED while the app was closed
+ * (a value that reached zero), with no stream to have carried them. So it is
+ * scannable but never `trusted`: a loop reads live what it is about to sign
+ * on, and so do the windows. `based_ms` is 0, so nothing incremental
+ * is ever built on top of it. */
+
+/// The catch-up read gives way to the full walk after this long.
+const CATCH_UP_MAX: std::time::Duration = std::time::Duration::from_secs(60);
+static CATCH_UP_TRIED: AtomicBool = AtomicBool::new(false);
+
+/// Pure: is the copy from last session worth bringing up to date? It must
+/// come from a full walk, have missed no frame it knew of, and be no older
+/// than an incremental chain is ever allowed to grow.
+pub(crate) fn catch_up_rule(based_ms: f64, taken_ms: f64, replay_gap: u64, now_ms: f64) -> bool {
+    based_ms > 0.0 && replay_gap == 0 && taken_ms > 0.0 && now_ms >= taken_ms && now_ms - taken_ms < FULL_REBASE_MS
+}
+
+impl Snapshot {
+    /// Make a brought-up-to-date copy fit to scan: marked for what it is, and
+    /// a struct that finished building while we were away loses its clock
+    /// (its status row says built; the clock's deletion left no row).
+    fn as_caught_up(mut self) -> Self {
+        for a in self.struct_attrs.values_mut() {
+            if a[S_STATUS] & status::BUILT != 0 {
+                a[S_BUILD] = 0;
+            }
+        }
+        self.based_ms = 0.0;
+        self.caught_up = true;
+        self
+    }
+}
+
+/// Once per run, before the first full walk. Failure costs nothing: the walk
+/// goes ahead as it always did.
+async fn catch_up(client: &CosmosClient) {
+    if CATCH_UP_TRIED.swap(true, Ordering::SeqCst)
+        || !fed_by().is_empty()
+        || snapshot_source() != SnapshotSource::Guild
+        || !crate::mcp::grass_native::authoritative()
+    {
+        return;
+    }
+    wait_for_restore().await;
+    let t0 = crate::hasher::types::now_millis();
+    let Some(saved) = with_snapshot(|s| catch_up_rule(s.based_ms, s.taken_ms, s.replay_gap, t0).then(|| s.clone())).flatten() else {
+        return;
+    };
+    let away_min = (t0 - saved.taken_ms) / 60_000.0;
+    let read = tokio::time::timeout(CATCH_UP_MAX, bring_up_to_date(client, saved, t0, false, false))
+        .await
+        .unwrap_or_else(|_| Err(format!("not finished in {} s", CATCH_UP_MAX.as_secs())));
+    match read {
+        Ok(snap) => {
+            let mut snap = snap.as_caught_up();
+            if let Ok(mut g) = CURRENT.write() {
+                // Under the lock, so no frame falls between the two copies.
+                for (c, s, d) in PENDING.lock().map(|q| q.clone()).unwrap_or_default() {
+                    snap.apply(&c, &s, &d);
+                }
+                snap.last_frame_ms = g.as_ref().map_or(0.0, |s| s.last_frame_ms).max(snap.last_frame_ms);
+                *g = Some(snap);
+            }
+            crate::mcp::schedule::mark_dirty();
+            crate::mcp::telemetry::tlog(
+                "perception",
+                crate::mcp::telemetry::Sev::Info,
+                format!("caught last session's copy up in {:.1}s ({away_min:.0} min away); reading everything behind it", (crate::hasher::types::now_millis() - t0) / 1000.0),
+            );
+        }
+        Err(e) => crate::mcp::telemetry::tlog(
+            "perception",
+            crate::mcp::telemetry::Sev::Notice,
+            format!("last session's copy not caught up: {e}"),
+        ),
+    }
+    // The walk that follows starts its own queue; what came before it is in
+    // the recent frames it replays.
+    if let Ok(mut q) = PENDING.lock() {
+        q.clear();
+    }
 }
 
 /* ── Trust: the ONE rule for answering from memory ───────────────────────
@@ -1942,6 +2071,12 @@ pub fn is_fresh(age_ms: f64, last_frame_age_ms: Option<f64>, max_age_ms: f64) ->
 impl Snapshot {
     /// Whether this snapshot may answer for the chain at `now_ms`.
     pub fn trusted_at(&self, now_ms: f64) -> bool {
+        !self.caught_up && self.scannable_at(now_ms)
+    }
+
+    /// Whether a loop may look for work in it: as fresh as the trust rule
+    /// asks, a caught-up copy included.
+    pub fn scannable_at(&self, now_ms: f64) -> bool {
         let last = self.last_frame_ms.max(self.last_event_ms);
         let gap = if last > 0.0 { Some(now_ms - last) } else { None };
         is_fresh(now_ms - self.taken_ms, gap, max_trusted_age_ms(refresh_interval_ms(self)))
@@ -1954,6 +2089,12 @@ impl Snapshot {
 pub fn trusted() -> bool {
     let now = crate::hasher::types::now_millis();
     with_snapshot(|s| s.trusted_at(now)).unwrap_or(false)
+}
+
+/// Whether loops may scan the current snapshot ([`Snapshot::scannable_at`]).
+pub fn scannable() -> bool {
+    let now = crate::hasher::types::now_millis();
+    with_snapshot(|s| s.scannable_at(now)).unwrap_or(false)
 }
 
 /// [`snapshot_entity`], only while the snapshot is [`trusted`].
@@ -2024,7 +2165,7 @@ pub fn maybe_refresh(client: &CosmosClient) {
         return;
     }
     let now = crate::hasher::types::now_millis();
-    let due = with_snapshot(|s| now - s.taken_ms >= refresh_interval_ms(s)).unwrap_or(true);
+    let due = with_snapshot(|s| s.caught_up || now - s.taken_ms >= refresh_interval_ms(s)).unwrap_or(true);
     if !due {
         return;
     }
@@ -2311,22 +2452,61 @@ pub(crate) fn adapt_attribute_rows(rows: &[Value], names: &[&str]) -> Vec<Value>
         .collect()
 }
 
-/// Walk one guild catalog list at GUILD_PAGE_LIMIT rows a page. Returns the
-/// rows and the highest indexer height stamped on the pages.
-async fn walk_guild_list(client: &CosmosClient, path: &str) -> Result<(Vec<Value>, u64), String> {
-    match client.guild.walk_list_keyset(path, GUILD_PAGE_LIMIT, GUILD_MAX_PAGES).await {
-        Ok((rows, height)) => return Ok((rows, height.unwrap_or(0))),
+/// Walk one guild catalog list at GUILD_PAGE_LIMIT rows a page, folding each
+/// page into a `T` as it comes: the raw rows of a whole galaxy, held together,
+/// took 13 GB. Returns it and the highest indexer height stamped on the pages.
+async fn fold_guild_list<T: Default + Send>(guild: &crate::mcp::guild_api::GuildApiClient, path: &str, fold: impl Fn(&mut T, Vec<Value>) + Send + Sync) -> Result<(T, u64), String> {
+    let mut into = T::default();
+    match guild.walk_list_keyset(path, GUILD_PAGE_LIMIT, GUILD_MAX_PAGES, &mut |rows| fold(&mut into, rows)).await {
+        Ok(height) => return Ok((into, height.unwrap_or(0))),
         Err(e) => crate::mcp::telemetry::tlog(
             "perception",
             crate::mcp::telemetry::Sev::Notice,
             format!("reading by page number instead: {e}"),
         ),
     }
-    let (rows, height, complete) = client.guild.walk_list(path, GUILD_PAGE_LIMIT, GUILD_MAX_PAGES).await?;
+    // The other walk starts over, so what this one folded goes.
+    let mut into = T::default();
+    let (height, complete) = guild.walk_list_each(path, GUILD_PAGE_LIMIT, GUILD_MAX_PAGES, &mut |rows| fold(&mut into, rows)).await?;
     if !complete {
-        return Err(format!("{path}: walk capped at {GUILD_MAX_PAGES} pages ({} rows) — refusing a truncated store", rows.len()));
+        return Err(format!("{path}: walk capped at {GUILD_MAX_PAGES} pages — refusing a truncated store"));
     }
-    Ok((rows, height.unwrap_or(0)))
+    Ok((into, height.unwrap_or(0)))
+}
+
+/// The rows of one guild catalog list, for a store small enough to hold whole.
+async fn walk_guild_list(client: &CosmosClient, path: &str) -> Result<(Vec<Value>, u64), String> {
+    fold_guild_list(&client.guild, path, |all: &mut Vec<Value>, rows| all.extend(rows)).await
+}
+
+/// One attribute store as it is folded: the rows by object, and how many were
+/// refused.
+struct AttrStore<const N: usize> {
+    rows: HashMap<String, [u64; N]>,
+    refused: u64,
+}
+impl<const N: usize> Default for AttrStore<N> {
+    fn default() -> Self {
+        Self { rows: HashMap::new(), refused: 0 }
+    }
+}
+impl<const N: usize> AttrStore<N> {
+    fn take(&mut self, rows: Vec<Value>, names: &[&str; N]) {
+        fill_attr_rows(&mut self.rows, &adapt_attribute_rows(&rows, names), &mut self.refused);
+    }
+}
+
+/// One store of whole rows (players, planets, fleets) as it is folded.
+#[derive(Default)]
+struct RowStore {
+    rows: HashMap<String, Value>,
+    refused: u64,
+}
+impl RowStore {
+    fn take(&mut self, rows: Vec<Value>, kind: crate::mcp::types::ObjectKind) {
+        let rows: Vec<Value> = rows.iter().map(adapt_row).collect();
+        add_entities(&mut self.rows, &rows, kind, &mut self.refused);
+    }
 }
 
 /// A new snapshot must be in the same league as the one it replaces. A
@@ -2348,43 +2528,44 @@ pub(crate) fn snapshot_plausible(prev: Option<(usize, usize, usize)>, new: (usiz
 async fn guild_pages(client: &CosmosClient, t0: f64) -> Result<Snapshot, String> {
     // The indexer cannot be pinned, so bracket the walk: every row describes
     // some state between the indexer's height before and after it.
+    use crate::mcp::types::ObjectKind;
     let start_height = client.guild.indexer_height().await.unwrap_or(0);
     let result = tokio::join!(
-        walk_guild_list(client, "/api/struct/list/all"),
-        walk_guild_list(client, "/api/struct-attribute/all"),
-        walk_guild_list(client, "/api/planet-attribute/all"),
-        walk_guild_list(client, "/api/grid/all"),
-        walk_guild_list(client, "/api/player/list/all"),
-        walk_guild_list(client, "/api/planet/list/all"),
-        walk_guild_list(client, "/api/fleet/list/all"),
+        fold_guild_list(&client.guild, "/api/struct/list/all", |s: &mut Snapshot, rows| s.add_structs(&adapt_struct_rows(&rows))),
+        fold_guild_list(&client.guild, "/api/struct-attribute/all", |s: &mut AttrStore<7>, rows| s.take(rows, &STRUCT_ATTRS)),
+        fold_guild_list(&client.guild, "/api/planet-attribute/all", |s: &mut AttrStore<16>, rows| s.take(rows, &PLANET_ATTRS)),
+        fold_guild_list(&client.guild, "/api/grid/all", |s: &mut AttrStore<GRID_N>, rows| s.take(rows, &GRID_ATTRS)),
+        fold_guild_list(&client.guild, "/api/player/list/all", |s: &mut RowStore, rows| s.take(rows, ObjectKind::Player)),
+        fold_guild_list(&client.guild, "/api/planet/list/all", |s: &mut RowStore, rows| s.take(rows, ObjectKind::Planet)),
+        fold_guild_list(&client.guild, "/api/fleet/list/all", |s: &mut RowStore, rows| s.take(rows, ObjectKind::Fleet)),
     );
     let (st, sa, pa, gr, pl, pn, fl) = (result.0?, result.1?, result.2?, result.3?, result.4?, result.5?, result.6?);
-    let structs = adapt_struct_rows(&st.0);
-    let sattr = adapt_attribute_rows(&sa.0, &STRUCT_ATTRS);
-    let pattr = adapt_attribute_rows(&pa.0, &PLANET_ATTRS);
-    let grid = adapt_attribute_rows(&gr.0, &GRID_ATTRS);
-    let players: Vec<Value> = pl.0.iter().map(adapt_row).collect();
-    let planets: Vec<Value> = pn.0.iter().map(adapt_row).collect();
-    let fleets: Vec<Value> = fl.0.iter().map(adapt_row).collect();
+    let heights = [st.1, sa.1, pa.1, gr.1, pl.1, pn.1, fl.1];
+    let mut snap = st.0;
+    snap.rejected_rows += sa.0.refused + pa.0.refused + gr.0.refused + pl.0.refused + pn.0.refused + fl.0.refused;
+    snap.struct_attrs = sa.0.rows;
+    snap.planet_attrs = pa.0.rows;
+    snap.grid = gr.0.rows;
+    snap.players = pl.0.rows;
+    snap.planets = pn.0.rows;
+    snap.fleets = fl.0.rows;
     for (name, n) in [
-        ("structs", structs.len()),
-        ("struct attributes", sattr.len()),
-        ("players", players.len()),
-        ("planets", planets.len()),
-        ("grid", grid.len()),
+        ("structs", snap.structs.len()),
+        ("struct attributes", snap.struct_attrs.len()),
+        ("players", snap.players.len()),
+        ("planets", snap.planets.len()),
+        ("grid", snap.grid.len()),
     ] {
         if n == 0 {
             return Err(format!("guild catalog gave 0 usable {name} rows — row shape or route mismatch"));
         }
     }
     let prev = with_snapshot(|s| (s.structs.len(), s.players.len(), s.planets.len()));
-    snapshot_plausible(prev, (structs.len(), players.len(), planets.len()))?;
-    let mut snap = Snapshot::from_pages(&structs, &sattr, &pattr, &grid, &players, &planets, &fleets);
+    snapshot_plausible(prev, (snap.structs.len(), snap.players.len(), snap.planets.len()))?;
     if snap.rejection_rate_too_high() {
         return Err(format!("guild feed: {} rows refused at the ingest edge — not trusting this snapshot", snap.rejected_rows));
     }
     with_snapshot(|old| carry_sectors(&mut snap, old));
-    let heights = [st.1, sa.1, pa.1, gr.1, pl.1, pn.1, fl.1];
     snap.height = heights.iter().copied().max().unwrap_or(0);
     if snap.height == 0 {
         // The catalog lists do not stamp `meta.height`; the indexer's own
@@ -3197,6 +3378,7 @@ pub async fn refresh(client: &CosmosClient) -> Result<Value, String> {
     let incremental = with_snapshot(|s| delta_eligible(s, crate::hasher::types::now_millis())).unwrap_or(false);
     if !incremental {
         wait_for_feed().await;
+        catch_up(client).await;
     }
     let t0 = crate::hasher::types::now_millis();
     let start_seq = FRAME_SEQ.load(Ordering::Relaxed);
@@ -3928,6 +4110,42 @@ mod refresh_interval_tests {
         assert!(!s.trusted_at(now), "an overdue base stays overdue until a refresh lands");
         assert!(!is_fresh(-1.0, Some(0.0), f64::MAX), "clock skew never counts as fresh");
     }
+
+    #[test]
+    fn last_sessions_copy_is_caught_up_only_when_recent_and_whole() {
+        let now = 10_000_000_000.0;
+        let min = 60_000.0;
+        assert!(catch_up_rule(now - 50.0 * min, now - 5.0 * min, 0, now), "an app reopened five minutes on");
+        assert!(!catch_up_rule(now - 50.0 * min, now - FULL_REBASE_MS, 0, now), "a day-old copy is read whole");
+        assert!(!catch_up_rule(0.0, now - 5.0 * min, 0, now), "never on top of a copy that was itself only caught up");
+        assert!(!catch_up_rule(now - 50.0 * min, now - 5.0 * min, 3, now), "nor on one that had lost frames");
+        assert!(!catch_up_rule(now, now + min, 0, now), "nor on one from the future");
+    }
+
+    #[test]
+    fn a_caught_up_copy_is_scanned_but_never_trusted() {
+        let now = 10_000_000_000.0;
+        let mut s = Snapshot::from_pages(&[], &[], &[], &[], &[], &[], &[]);
+        s.based_ms = now - 3_600_000.0;
+        s.struct_attrs.insert("5-1".into(), [0; 7]);
+        s.struct_attrs.insert("5-2".into(), [0; 7]);
+        s.struct_attrs.get_mut("5-1").unwrap()[S_STATUS] = status::BUILT;
+        for id in ["5-1", "5-2"] {
+            s.struct_attrs.get_mut(id).unwrap()[S_BUILD] = 900;
+        }
+        s.taken_ms = now - 10_000.0;
+        s.last_frame_ms = now - 500.0;
+        let s = s.as_caught_up();
+        assert!(s.scannable_at(now), "the loops look for work in it");
+        assert!(!s.trusted_at(now), "a signature never rests on it");
+        assert_eq!(s.based_ms, 0.0, "nothing incremental is built on it");
+        assert!(!delta_rule(true, true, 0.0, s.based_ms, 0, now), "so the next refresh is a full walk");
+        assert_eq!(s.struct_attrs["5-1"][S_BUILD], 0, "built while we were away: its clock is over");
+        assert_eq!(s.struct_attrs["5-2"][S_BUILD], 900, "still building: its clock runs");
+        // Saved or restored, the mark does not travel: only `catch_up` sets it.
+        let back: Snapshot = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert!(!back.caught_up);
+    }
 }
 
 #[cfg(test)]
@@ -4165,6 +4383,58 @@ mod guild_ingest_tests {
         let r = snap.apply("fleet_arrive", "structs.planet.2-223.1-194", &json!({"fleet_id": "9-194", "fleet_status": "onStation", "block_height": 11}));
         assert_eq!(r, Applied::Changed);
         assert_eq!(snap.fleets["9-194"]["status"], "onStation");
+    }
+
+    /// A store folded a page at a time is the store read whole, refusals and all.
+    #[test]
+    fn a_store_folded_by_page_is_the_store_read_whole() {
+        let structs: Vec<Value> = (1..=5).map(|n| json!({"id": format!("5-{n}"), "type": "14", "owner": "1-61", "location_id": "2-9", "slot": n})).chain([json!({"id": "1-7"})]).collect();
+        let attrs: Vec<Value> = (1..=5).flat_map(|n| [json!({"id": format!("0-5-{n}"), "object_id": format!("5-{n}"), "val": n}), json!({"id": format!("1-5-{n}"), "object_id": format!("5-{n}"), "val": n * 7})]).collect();
+        let players: Vec<Value> = (1..=5).map(|n| json!({"id": format!("1-{n}"), "guild_id": "0-1"})).chain([json!({"id": "2-4"})]).collect();
+        let whole = Snapshot::from_pages(&adapt_struct_rows(&structs), &adapt_attribute_rows(&attrs, &STRUCT_ATTRS), &[], &[], &players.iter().map(adapt_row).collect::<Vec<_>>(), &[], &[]);
+        let (mut st, mut sa, mut pl) = (Snapshot::default(), AttrStore::default(), RowStore::default());
+        structs.chunks(2).for_each(|p| st.add_structs(&adapt_struct_rows(p)));
+        attrs.chunks(3).for_each(|p| sa.take(p.to_vec(), &STRUCT_ATTRS));
+        players.chunks(4).for_each(|p| pl.take(p.to_vec(), crate::mcp::types::ObjectKind::Player));
+        assert_eq!(whole.structs.len(), 5);
+        assert_eq!(format!("{:?}", st.structs.get("5-3").map(|r| (&r.owner, r.slot))), format!("{:?}", whole.structs.get("5-3").map(|r| (&r.owner, r.slot))));
+        assert_eq!(st.structs.len(), 5);
+        assert_eq!(whole.struct_attrs.len(), 5);
+        assert_eq!(sa.rows, whole.struct_attrs);
+        assert_eq!(pl.rows, whole.players);
+        assert_eq!(st.rejected_rows + sa.refused + pl.refused, whole.rejected_rows);
+        assert_eq!(whole.rejected_rows, 2);
+    }
+
+    /// When the walk by row gives up part way, the walk by page starts over:
+    /// what the first one folded must not be counted twice.
+    #[tokio::test]
+    async fn a_walk_that_starts_over_drops_what_it_had_folded() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut reader = BufReader::new(&mut stream);
+                let (mut first, mut line) = (String::new(), String::new());
+                reader.read_line(&mut first).await.unwrap();
+                while reader.read_line(&mut line).await.unwrap() > 0 && !line.trim().is_empty() {
+                    line.clear();
+                }
+                // By row: one good page, then rows with no id, so it gives up.
+                let rows = if first.contains("after_id") { json!([{"val": "1"}]) }
+                    else if first.contains("/page/1") { json!([{"id": "a"}, {"id": "b"}]) }
+                    else { json!([{"id": "c"}]) };
+                let body = json!({"success": true, "errors": {}, "data": rows}).to_string();
+                let answer = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                stream.write_all(answer.as_bytes()).await.unwrap();
+            }
+        });
+        let guild = crate::mcp::guild_api::GuildApiClient::new(std::sync::Arc::new(std::sync::RwLock::new(base)));
+        let (rows, _) = fold_guild_list(&guild, "/api/struct/list/all", |all: &mut Vec<Value>, rows| all.extend(rows)).await.unwrap();
+        server.abort();
+        assert_eq!(rows.iter().map(|r| str_of(r, "id")).collect::<Vec<_>>(), ["a", "b", "c"]);
     }
 
     #[test]

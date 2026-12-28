@@ -9,7 +9,7 @@
 (function () {
   'use strict';
   const K = window.Kit, S = window.ConsoleServices, Paint = window.ConsolePaint, P = window.ConsoleParts, E = window.EnergyActs, EM = window.EnergyMath, G = window.ConsoleGrid, X = window.ConsoleEnergy;
-  const { figure, chunk, scr, panel, door } = P, { R, data, by, title, swap, head, missing, n0, clamp, small, many, err, low, lap, go, at, button, words, cut, mw, grams, wait, secs, num, foot, after, isId } = X, { list: open_, most, price, seller, priceWord } = X.offers, el = K.el, up = K.up;
+  const { figure, chunk, scr, panel, door } = P, { R, data, by, title, called, swap, head, missing, n0, clamp, small, many, err, low, lap, go, at, button, words, cut, mw, grams, wait, secs, num, foot, after, isId } = X, { list: open_, most, price, seller, priceWord } = X.offers, el = K.el, up = K.up;
   const mem = { id: null, sort: 'cheap', mw: null, days: null, form: null };
   const me = () => (data.energy.v ? data.energy.v.player_id : null);
   const Q = P.reader({
@@ -38,7 +38,7 @@
         const say = t => { let s = t; while (s.length > 2 && x.measureText(s).width > bw - 6) s = s.slice(0, -1); return s === t ? t : s.length > 4 ? s.slice(0, -1) + '…' : ''; };
         const a = say(priceWord(o.price)); x.fillStyle = C(mine ? 'accent-primary' : 'text-body'); if (a) x.fillText(a, px + 1, Math.max(0, y - 11)); if (bh > 26) { x.fillStyle = C(mine ? 'surface-player-body' : 'text-body'); x.fillText(say(o.name), px + 4, y + 5); } if (bh > 38) { x.fillStyle = C(mine ? 'surface-player-body' : 'text-hint'); x.fillText((x.measureText(mw(o.mw)).width <= bw - 6 ? mw(o.mw) : ''), px + 4, y + 16); }
         spots.push([px, bw, o.id]); px += bw + gap; });
-      x.fillStyle = C('border'); x.fillRect(0, base, w, 1); x.fillStyle = C('text-hint'); x.fillText('Cheapest', 0, base + 5); x.textAlign = 'right'; x.fillText('Wide is power, high is price', w, base + 5); x.textAlign = 'left';
+      x.fillStyle = C('border'); x.fillRect(0, base, w, 1); x.fillStyle = C('text-hint'); x.fillText('Cheapest', 0, base + 5); x.textAlign = 'right'; x.fillText('Wider is more power, higher is dearer', w, base + 5); x.textAlign = 'left';
     });
     stage.at = ev => { const r = cv.getBoundingClientRect(), px = (ev.clientX - r.left) * cv.clientWidth / r.width, s = spots.find(([a, b]) => px >= a && px <= a + b); return s ? s[2] : null; };
     return stage;
@@ -104,7 +104,7 @@
         if (!ctx.alive()) return; const d = Q.data.deals.v, h = Q.data.past.v, g = by(X.grid()), k = [Q.data.deals.at, Q.data.past.at, Q.data.own.at, data.over.at, lap()].join('|'); if (k === sig.k) return; sig.k = k;
         const rows = ((d && d.bought) || []).slice().sort((x, y) => x.blocks_remaining - y.blocks_remaining), sum = rows.reduce((n, x) => n + (num(x.capacity) || 0), 0), body = el('div', 'jb-body eg-stl'); top(rows.length ? up(mw(sum)) + ' RENTED' : '');
         for (const r of rows) { const left = r.blocks_remaining * secs(), al = g && (g.allocations || []).find(z => z.id === r.allocation_id), st = al && al.destination ? g.by.get(al.destination) || { id: al.destination } : null, x = el('div', 'eg-card'), c = el('span', 'eg-soldc'), bar = el('span', 'fr-bar'), i = el('b'), len = Math.max(1, r.end_block - r.start_block); i.style.width = clamp(r.blocks_remaining / len * 100, 0, 100) + '%'; if (left < 86400) i.classList.add('fr-red'); bar.append(i); c.append(small(left > 0 ? 'Ends in ' + wait(left) : 'Ended', left < 86400 ? 'warning' : ''), bar);
-          x.append(words(cut(K.L('FROM ' + G.nameWords(r.counterparty))), small(st ? 'Lands on ' + low(title(st)) : 'Lands nowhere', st ? 'hint' : 'warning')), figure(el('span', 'fr-n'), mw(r.capacity)), c, at(button('EXTEND', left < 86400 ? 'primary' : 'secondary', () => window.Shell.open(r.id, 'extend')), 'x' + r.id), at(button('OPEN', 'secondary', () => window.Shell.open(r.id)), 'o' + r.id)); body.append(x); }
+          x.append(words(cut(K.L('FROM ' + G.nameWords(r.counterparty))), small(st ? 'Lands on ' + called(st) : 'Lands nowhere', st ? 'hint' : 'warning')), figure(el('span', 'fr-n'), mw(r.capacity)), c, at(button('EXTEND', left < 86400 ? 'primary' : 'secondary', () => window.Shell.open(r.id, 'extend')), 'x' + r.id), at(button('OPEN', 'secondary', () => window.Shell.open(r.id)), 'o' + r.id)); body.append(x); }
         if (!rows.length) body.append(d ? K.empty('YOU RENT NOTHING') : wait_('deals')); const f = foot(K.sp(), at(button('RENT POWER', 'primary', go('#energy/market')), 'rent')); f.style.padding = '0 var(--spacing-md) var(--spacing-md)'; swap(box, hd, body, f);
         const past = (h && h.rentals) || [], pb = el('div', 'jb-body eg-stl'); for (const r of past.slice(0, 40)) { const x = at(door('eg-tr', 'Rental ' + r.id, () => window.Shell.open(r.id)), r.id); x.append(K.L(r.id), small('Offer ' + (r.provider || '—'), 'hint'), small(mw(r.capacity)), el('span'), small(low(E.endedAgo(r.end, h.height, secs()).textContent), 'hint')); pb.append(x); } if (!past.length) pb.append(h ? K.empty('NONE HAS ENDED') : wait_('past')); swap(old, head('ENDED'), pb);
       };

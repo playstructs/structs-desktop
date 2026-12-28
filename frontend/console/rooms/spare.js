@@ -8,7 +8,7 @@
 (function () {
   'use strict';
   const K = window.Kit, S = window.ConsoleServices, P = window.ConsoleParts, X = window.ConsoleEnergy, el = K.el;
-  const { chunk, scr, panel, door } = P, { swap, head, n0, clamp, small, low, lap, go, at, cut, mw, num, by, title } = X;
+  const { chunk, scr, panel, door } = P, { swap, head, n0, clamp, small, low, lap, go, at, cut, mw, num, by, title, called } = X;
   const R = P.reader({ wall: [() => S.playerPower(), 60000] }), D = R.data.wall;
   const mem = { set: 'all', sort: 'spare', find: '', off: 0 }, THIN = .2, STATES = ['dark', 'thin', 'ok', 'idle', 'unread'];
   let from = null, rows = [];
@@ -32,7 +32,7 @@
     box.append(hd, bar, body, foot); main.append(box); root.append(panel('ar-main', main)); ctx.host.append(root);
     let sig = '', tall = null; ctx.refresh = () => { R.get('wall', true); };
     const back = at(door('wr-door', 'Back to the network', go('#energy/network')), 'back'); back.append(K.ic('chevron-left', 'sm'), K.L('NETWORK', 'accent'));
-    const place = id => { const g = by(X.grid()), s = g && g.by.get(id); return s ? low(title(s)) : id; };
+    const place = id => { const g = by(X.grid()), s = g && g.by.get(id); return s ? called(s) : id; };
     const fits = () => Math.max(6, Math.floor((body.clientHeight - (tall ? tall[0] : 30)) / (tall ? tall[1] : lap() ? 32 : 36)) || 12);
     function paint() {
       if (!ctx.alive()) return;

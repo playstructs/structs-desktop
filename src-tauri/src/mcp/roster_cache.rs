@@ -652,7 +652,7 @@ async fn meta_cached(client: &CosmosClient, guild_id: &str) -> Meta {
 /// Alpha base in the ledger. When true a sweep costs no balance or grid
 /// reads at all, so it can run on a short cadence with no window open.
 pub fn snapshot_path_ready() -> bool {
-    crate::mcp::loop_util::perception_usable_now() && crate::mcp::ledger::is_ready()
+    crate::mcp::perception::trusted() && crate::mcp::ledger::is_ready()
 }
 
 /// Every roster input from the GRASS-fed snapshot and the ledger — the same

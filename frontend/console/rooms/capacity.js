@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const K = window.Kit, S = window.ConsoleServices, Paint = window.ConsolePaint, P = window.ConsoleParts, E = window.EnergyActs, M = window.ReactorMath, EM = window.EnergyMath, G = window.ConsoleGrid, X = window.ConsoleEnergy;
-  const { figure, chunk, scr, panel, door } = P, { R, data, by, title, swap, head, missing, pic, n0, clamp, small, many, err, low, lap, go, at, button, words, cut, mw, watts, grams, wait, clock, secs, num, facts, foot, after } = X, el = K.el, up = K.up, isId = E.isId;
+  const { figure, chunk, scr, panel, door } = P, { R, data, by, title, called, brief, swap, head, missing, pic, n0, clamp, small, many, err, low, lap, go, at, button, words, cut, mw, watts, grams, wait, clock, secs, num, facts, foot, after } = X, el = K.el, up = K.up, isId = E.isId;
   const mem = { opt: null, offer: null, alpha: null, into: null, to: null, give: null, from: null, kind: 'dynamic', sell: null, day: null };
   const DAY = 86400;
 
@@ -45,12 +45,12 @@
     const places = () => { const d = data.infusions.v; if (!d) return []; const L = M.choice(d, Math.round(alpha() * 1e6)).filter(x => x.state === 'ok' || x.state === 'over').sort((a, b) => (a.state === 'over') - (b.state === 'over') || (num(b.adds_mw) || 0) - (num(a.adds_mw) || 0)); return L; };
     const into = () => { const L = places(), gg = gens(); return isId(mem.into, 5) && gg.some(h => h.destination_id === mem.into) ? mem.into : isId(mem.into, 3) && data.infusions.v && (data.infusions.v.reactors || []).some(r => r.id === mem.into) ? mem.into : (L[0] && L[0].r.id) || (gg[0] && gg[0].destination_id) || null; };
     /* Stations worth giving to: where the dark are, then yours, then the ones you already feed. */
-    const stations = () => { const o = g(); if (!o) return []; const fed = new Set((o.allocations || []).filter(a => a.source === me()).map(a => a.destination)); return (o.stations || []).filter(s => !s.closing && (s.ours || s.yours || fed.has(s.id) || s.id === data.over.v.home || s.id === mem.to)).sort((a, b) => (b.id === mem.to && !!mem.who) - (a.id === mem.to && !!mem.who) || (b.dark || 0) - (a.dark || 0) || (b.yours || 0) - (a.yours || 0) || (b.connections || 0) - (a.connections || 0)); };
+    const stations = () => { const o = g(); if (!o) return []; const lit = s => (s.dark || 0) > 0 && num(s.dark_give_mw) !== null && num(s.dark_give_mw) <= spare(); /* first those you can light */ const fed = new Set((o.allocations || []).filter(a => a.source === me()).map(a => a.destination)); return (o.stations || []).filter(s => !s.closing && (s.ours || s.yours || fed.has(s.id) || s.id === data.over.v.home || s.id === mem.to)).sort((a, b) => (b.id === mem.to && !!mem.who) - (a.id === mem.to && !!mem.who) || lit(b) - lit(a) || (b.dark || 0) - (a.dark || 0) || (b.yours || 0) - (a.yours || 0) || (b.connections || 0) - (a.connections || 0)); };
     const target = () => { const o = g(); return o && ((mem.to && o.by.get(mem.to)) || stations()[0]) || null; };
     const givers = () => ((g() && g().sources) || []).filter(s => (safe(s) > 0 || (s.id === mem.from && s.spare_mw > 0)) && s.id !== (target() || {}).id), giver = () => givers().find(s => s.id === mem.from) || givers().find(s => s.id === me()) || givers()[0] || null;
     /* Its cap holds each player's share under what the dark ones need: no gift lights them. */
     const held = t => !!t && (t.dark || 0) > 0 && 'dark_give_mw' in t && num(t.dark_give_mw) === null;
-    const amount = () => { const s = giver(), t = target(), cap = s ? safe(s) : 0; if (mem.kind === 'automated') return s ? num(s.capacity_mw) || 0 : 0; if (mem.give !== null) return mem.give; const need = t && 'dark_give_mw' in t ? Math.ceil((num(t.dark_give_mw) || 0) / 1000) * 1000 : t && t.dark_need_mw && t.connections ? Math.ceil((t.dark_need_mw - (t.share_mw || 0)) * t.connections / 0.9 / 1000) * 1000 : 0; return held(t) ? 0 : Math.floor((need > 0 && need <= cap ? need : cap / 4) / 1000) * 1000; };
+    const amount = () => { const s = giver(), t = target(), cap = s ? safe(s) : 0; if (mem.kind === 'automated') return s ? num(s.capacity_mw) || 0 : 0; if (mem.give !== null) return mem.give; const need = t && 'dark_give_mw' in t ? Math.ceil((num(t.dark_give_mw) || 0) / 1000) * 1000 : t && t.dark_need_mw && t.connections ? Math.ceil((t.dark_need_mw - (t.share_mw || 0)) * t.connections / 0.9 / 1000) * 1000 : 0; return held(t) || need > cap ? 0 : Math.floor((need > 0 ? need : cap / 4) / 1000) * 1000; };
     const sellers = () => ((g() && g().sources) || []).filter(s => s.kind === 'substation' && s.spare_mw > 0).sort((a, b) => b.spare_mw - a.spare_mw);
     const inGuild = () => !!(data.infusions.v && isId(data.infusions.v.guild_id, 0));
     const choice = () => { const ok = ['rent', 'infuse', 'ask', 'give', 'sell']; if (ok.includes(mem.opt)) return mem.opt; const short = (num(e().headroom_mw) || 0) < 0; return short ? ((have() || 0) >= 1 ? 'infuse' : inGuild() ? 'ask' : 'rent') : spare() > 0 ? 'give' : 'infuse'; };
@@ -66,7 +66,7 @@
       row('rent', 'rental', 'RENT POWER', best ? mw(Math.max(...o.map(most))) : '—', best ? 'Most in one offer' : data.market.err ? 'Not read' : data.market.v ? 'Nothing for rent' : 'Reading', best ? 'From ' + priceWord(price(best)) + ' a kW, a day' : '', 'hint');
       row('infuse', 'reactor', 'INFUSE', d && a > 0 && num(adds) !== null ? '+' + mw(adds) : '—', d ? (a > 0 ? 'For ' + grams(a * 1e6) : 'No Alpha to spare') : data.infusions.err ? 'Not read' : 'Reading', d && have() !== null ? 'You have ' + grams(have() * 1e6) : '', 'hint');
       if (inGuild()) row('ask', 'guild', 'ASK YOUR GUILD', 'Free', (num(e().headroom_mw) || 0) < 0 ? 'You are ' + mw(-e().headroom_mw) + ' short' : 'An officer decides', '', 'hint');
-      row('give', 'share', 'GIVE TO A STATION', mw(spare()), 'Yours to give', t && t.dark ? n0(t.dark) + ' dark on ' + low(title(t)) : '', 'warning');
+      row('give', 'share', 'GIVE TO A STATION', mw(spare()), 'Yours to give', t && t.dark ? n0(t.dark) + ' dark on ' + called(t) : '', 'warning');
       const s = sellers(), sum = s.reduce((n, q) => n + q.spare_mw, 0); row('sell', 'more', 'SELL POWER', s.length ? mw(sum) : '—', s.length ? 'Left on ' + many(s.length, 'station') : 'No station of yours to sell from', offered(), 'hint');
       swap(list, ...rows);
     }
@@ -88,7 +88,7 @@
       const t = p.provider, h = home(), art = K.pp((p.owner || {}).pfp_attrs, lap() ? 48 : 64), go_ = at(button('RENT FROM ' + seller(p), 'primary', () => E.rentTicket(ctx, p, e())), 'go'); go_.classList.add('wr-go');
       return [head('RENT FROM ' + seller(p), h ? 'LANDS ON ' + title(h) : ''), flowPic({ art, flow: most(p), now: spare(), after: null, word: 'You spare now' }),
         cards(shown(L.map(q => ({ id: q.id, name: seller(q), a: priceWord(price(q)) + ' a kW', at: q === L[0] ? 'primary' : '', b: mw(most(q)), c: wait((q.provider.duration_min || 0) * secs()) + ' to ' + wait((q.provider.duration_max || 0) * secs()) })), p.id), p.id, id => set({ offer: id })),
-        facts([[priceWord(price(p)), 'A kW, a day'], [mw(EM.least(num(t.capacity_min) || 1, t.rate_capacity)), 'Least you can rent'], [mw(most(p)), 'Most'], h && h.connections ? [n0(h.connections), 'Share it on ' + low(title(h))] : null]), foot((d => { d.append(K.L('WHOLE MARKET', 'accent')); return d; })(door('wr-door', 'The whole market', go('#energy/market'))), K.sp(), go_)];
+        facts([[priceWord(price(p)), 'A kW, a day'], [mw(EM.least(num(t.capacity_min) || 1, t.rate_capacity)), 'Least you can rent'], [mw(most(p)), 'Most'], h && h.connections ? [n0(h.connections), 'Share it on ' + called(h)] : null]), foot((d => { d.append(K.L('WHOLE MARKET', 'accent')); return d; })(door('wr-door', 'The whole market', go('#energy/market'))), K.sp(), go_)];
     }
 
     /* A form that asks the chain as it is changed: the last answer wins. */
@@ -129,7 +129,7 @@
 
     function ask() {
       const h = num(e().headroom_mw), b = at(button('ASK YOUR GUILD', 'primary', () => E.askGuild(ctx, h !== null && h < 0 ? Math.ceil(-h / 1e6) * 1e6 : null)), 'go'); b.classList.add('wr-go');
-      const st = home(); return [head('ASK YOUR GUILD'), flowPic({ art: pic('guild', lap() ? 48 : 64), flow: 1, now: spare(), after: null, word: 'Your spare' }), facts([[h === null ? '—' : mw(Math.abs(h)), h !== null && h < 0 ? 'You are short' : 'You have over', h !== null && h < 0 ? 'destructive' : ''], [mw(e().shared_mw), st ? 'From ' + low(title(st)) : 'From your station'], [mw(e().draw_mw), 'You draw'], [E.askWords(null) || 'FREE', 'It costs']]), foot(K.sp(), b)];
+      const st = home(); return [head('ASK YOUR GUILD'), flowPic({ art: pic('guild', lap() ? 48 : 64), flow: 1, now: spare(), after: null, word: 'Your spare' }), facts([[h === null ? '—' : mw(Math.abs(h)), h !== null && h < 0 ? 'You are short' : 'You have over', h !== null && h < 0 ? 'destructive' : ''], [mw(e().shared_mw), st ? 'From ' + called(st) : 'From your station'], [mw(e().draw_mw), 'You draw'], [E.askWords(null) || 'FREE', 'It costs']]), foot(K.sp(), b)];
     }
 
     function give() {
@@ -147,12 +147,12 @@
         go_.textContent = v > 0 ? 'GIVE ' + mw(v) : 'GIVE'; K.disable(go_, !p); void busy;
       };
       const run = follow(() => (amount() > 0 ? S.gridPreview('allocate', args()) : null), draw);
-      const sign = () => { const a = args(); return E.grid.ask(ctx, g(), 'allocate', a, q => ({ title: 'Give to ' + low(title(t)), verb: 'GIVE ' + E.ws(amount()), done: 'POWER GIVEN', rows: [['FROM', s.id === me() ? 'YOU' : up(E.grid.sourceName(g(), s) || s.id)], ['TO', G.station(t)], ['POWER', E.W(amount(), 'primary')], ['KIND', E.grid.kindWord(mem.kind)], ...E.grid.effectRows(g(), q)], after: () => { mem.give = mem.who = mem.need = null; ctx.refresh(); } })); };
+      const sign = () => { const a = args(); return E.grid.ask(ctx, g(), 'allocate', a, q => ({ title: 'Give to ' + called(t), verb: 'GIVE ' + E.ws(amount()), done: 'POWER GIVEN', rows: [['FROM', s.id === me() ? 'YOU' : up(E.grid.sourceName(g(), s) || s.id)], ['TO', G.station(t)], ['POWER', E.W(amount(), 'primary')], ['KIND', E.grid.kindWord(mem.kind)], ...E.grid.effectRows(g(), q)], after: () => { mem.give = mem.who = mem.need = null; ctx.refresh(); } })); };
       const line = el('div', 'eg-line'), from = givers(), pct = f => () => { mem.give = Math.floor(safe(s) * f / 1000) * 1000; set({}); };
       line.classList.add('eg-wrap'); line.append(small('Power'), ...(mem.kind === 'automated' ? [small('All it makes, as it changes', 'primary')] : [box, quicks([['10%', .1], ['HALF', .5], ['ALL', 1]], f => pct(f)())]), K.sp());
-      if (from.length > 1) { const q = K.el('select', 'sui-text-label en-pick'); q.setAttribute('aria-label', 'Whose power'); for (const x of from) { const o = K.el('option', null, (x.id === me() ? 'YOURS' : up(E.grid.sourceName(g(), x) || x.id)) + ' · ' + E.ws(safe(x))); o.value = x.id; q.append(o); } q.value = s.id; q.addEventListener('change', () => set({ from: q.value, give: null })); line.append(small('From', 'hint'), q); }
+      if (from.length > 1) { const q = K.el('select', 'sui-text-label en-pick'); q.setAttribute('aria-label', 'Whose power'); for (const x of from) { const o = K.el('option', null, (x.id === me() ? 'YOURS' : up(E.grid.sourceName(g(), x) || x.id)) + ' · ' + E.ws(safe(x))); o.value = x.id; q.append(o); } q.value = s.id; q.addEventListener('change', () => set({ from: q.value, give: null })); const w = K.el('span', 'eg-from'); w.append(small('From', 'hint'), q); line.append(w); }
       const k = el('div', 'eg-line'); k.append(small('It can be'), (b => { b.setAttribute('role', 'radiogroup'); for (const [v, w, says] of [['dynamic', 'CHANGED', 'Changed or stopped later'], ['static', 'FIXED', 'Never changed'], ...(s.allocations ? [] : [['automated', 'ALL OF IT', 'All of it, as it grows']])]) { const x = at(door('od-sg' + (mem.kind === v ? ' wr-on' : ''), says, () => set({ kind: v })), 'k' + v); x.setAttribute('role', 'radio'); x.setAttribute('aria-checked', String(mem.kind === v)); x.append(K.L(w)); b.append(x); } return b; })(el('span', 'od-seg')), K.sp(), E.grid.stationSelect(g(), t.id, [s.id], v => { if (v) set({ to: v, give: null }); }, 'Any other station'));
-      run(true); return [head('GIVE TO ' + title(t), t.id), pics, document.documentElement.dataset.tall === 'short' ? null : cards(shown(L.map(q => ({ id: q.id, name: title(q), a: q.dark ? n0(q.dark) + ' dark' : n0(q.connections || 0) + ' lit', at: q.dark ? 'warning' : '', b: mw(q.share_mw) + ' each', c: q.ours ? 'Yours' : X.whose(q) })), t.id), t.id, id => set({ to: id, give: null })), line, k, fs, foot(note, K.sp(), go_)];
+      run(true); return [head('GIVE TO ' + title(t), t.id), pics, document.documentElement.dataset.tall === 'short' ? null : cards(shown(L.map(q => ({ id: q.id, name: brief(q), a: q.dark ? n0(q.dark) + ' dark' : n0(q.connections || 0) + ' lit', at: q.dark ? 'warning' : '', b: mw(q.share_mw) + ' each', c: q.ours ? 'Yours' : X.whose(q) })), t.id), t.id, id => set({ to: id, give: null })), line, k, fs, foot(note, K.sp(), go_)];
     }
 
     function sell() {
@@ -161,7 +161,7 @@
       if (!s) return [head('SELL POWER'), small('Power is sold from a station of yours. You have none with any left.', 'hint'), foot(mine ? yours : null, K.sp(), at(button('BUILD A STATION', 'primary', go('#energy/stations/build')), 'go'))];
       const st = g().by.get(s.id) || { id: s.id, name: s.name };
       return [head('SELL FROM ' + title(st), s.id), flowPic({ art: pic('rental', lap() ? 48 : 64), flow: s.spare_mw, now: s.spare_mw, after: null, out: true, word: 'Left to sell' }),
-        cards(shown(L.map(q => { const z = g().by.get(q.id) || { id: q.id }; return { id: q.id, name: title(z), a: mw(q.spare_mw), b: many(z.connections || 0, 'player'), c: z.dark ? n0(z.dark) + ' dark' : 'All lit', ct: z.dark ? 'warning' : 'hint' }; }), s.id), s.id, id => set({ sell: id })),
+        cards(shown(L.map(q => { const z = g().by.get(q.id) || { id: q.id }; return { id: q.id, name: brief(z), a: mw(q.spare_mw), b: many(z.connections || 0, 'player'), c: z.dark ? n0(z.dark) + ' dark' : 'All lit', ct: z.dark ? 'warning' : 'hint' }; }), s.id), s.id, id => set({ sell: id })),
         facts([best ? [priceWord(price(best)), 'Cheapest a kW, a day'] : ['NONE', 'Others selling'], [n0(o.length), o.length === 1 ? 'Offer open' : 'Offers open'], best && price(best) * s.spare_mw / 1e6 < 1e9 ? [grams(Number((price(best) * s.spare_mw).toPrecision(3))), 'A day at that price', 'primary'] : null]), foot(mine ? yours : null, K.sp(), b)];
     }
 

@@ -44,7 +44,7 @@
       const may = (k, icon, act, state) => { const c = A.can(x.g, act); return row(k, icon, c.ok ? state : low(c.why || 'Not yours to do'), !c.ok); };
       const treasury = x.store ? null : 'You may not spend from it';
       body.append(C.headline(lap() ? 'GUILD' : 'THE GUILD', x.store && x.store.vault_ualpha != null ? 'Treasury ' + grams(x.store.vault_ualpha) : null), may('mint', 'add', 'mint', 'Tokens for Alpha from the treasury'), row('send', 'send-alpha', treasury || 'From the treasury', !!treasury), row('fund', 'ore-ready', 'Anybody may'), may('seize', 'blocked', 'confiscate', 'Take tokens from a holder'), row('fees', 'settings', 'In ' + A.pct(x.g.convert_in_fee) + ', out ' + A.pct(x.g.convert_out_fee)),
-        C.headline('YOU', own === null ? null : A.units(own) + ' ' + low(coin)), row('buy', 'incoming', 'With Alpha'), row('redeem', 'outgoing', own && own !== '0' ? 'Turn tokens back into Alpha' : 'You hold none', !own || own === '0'), row('convert', 'transfers', 'From another guild’s token'));
+        C.headline('YOU', own === null ? null : A.units(own) + ' ' + low(coin)), row('buy', 'incoming', 'With Alpha'), row('redeem', 'outgoing', own && own !== '0' ? 'Tokens into Alpha' : 'You hold none', !own || own === '0'), row('convert', 'transfers', 'From another token'));
       const sw = el('div', 'gl-swbox'); sw.append(C.switcher(R, x.g)); L.replaceChildren(sw, body);
     }
     function head(x) {
@@ -52,7 +52,7 @@
       const f = X.facts([[b ? worth(b.ratio, flip) : '—', flip ? coin + ' to one gram' : 'each ' + coin, 'primary'], lap() ? null : [chg === null ? '—' : (chg >= 0 ? '+' : '−') + (Math.abs(chg) * 100).toFixed(Math.abs(chg) < .1 ? 1 : 0) + '%', first ? 'since ' + day(first.ts_ms) : 'since', chg === null ? 'hint' : chg < 0 ? 'destructive' : null], [b ? grams(b.collateral_exact || b.collateral) : '—', 'behind it'], [b ? A.brief(A.exact(b, 'supply')) : '—', 'minted']]);
       const w = el('div', 'gl-line'); w.append(f); top.replaceChildren(w);
       const days = ((x.history.v && x.history.v.series) || []).map(q => ({ t: Date.parse(q.bucket), made: num(q.minted) || 0, gone: Math.abs(num(q.burned) || 0) })).filter(q => q.t);
-      M.replaceChildren(C.headline(flip ? 'TOKENS TO ONE GRAM OF ALPHA' : 'WHAT ONE IS WORTH', days.length ? 'Under it: minted up, burned down' : null), cv); if (plot) plot.set({ s: x.series, days, flip }); else plot = stage({ s: x.series, days, flip });
+      M.replaceChildren(C.headline(flip ? (document.documentElement.dataset.tall === 'short' ? 'TOKENS A GRAM' : 'TOKENS TO ONE GRAM OF ALPHA') : 'WHAT ONE IS WORTH', days.length ? 'Under it: minted up, burned down' : null), cv); if (plot) plot.set({ s: x.series, days, flip }); else plot = stage({ s: x.series, days, flip });
     }
     const stage = first => { let now = first; const s = Paint.stage(cv, (c, w, h) => drawPrice(c, w, h, now.s, now.days, now.flip)); ctx.cleanup(() => { if (s && s.stop) s.stop(); }); return { set: v => { now = v; if (s && s.draw) s.draw(); } }; };
     function holders(x) {

@@ -1013,7 +1013,7 @@
             wrap.style.height = h + 'px'; wrap.style.top = Math.max(4, (rootH - h) / 2) + 'px';
           };
           setTimeout(grow, 0); setTimeout(grow, 120);
-          if (typeof ResizeObserver === 'function') { try { new ResizeObserver(grow).observe(card); } catch (e) { /* the rows scroll */ } }
+          if (typeof ResizeObserver === 'function') { try { new ResizeObserver(() => requestAnimationFrame(grow)).observe(card); } catch (e) { /* the rows scroll */ } }
           if (opts.refused) {
             const shut = K.btn('CLOSE', 'secondary', close);
             status.append(K.alert(opts.refused === true ? 'REFUSED' : K.up(String((opts.refused && opts.refused.message) || opts.refused)), 'destructive'));
@@ -1027,7 +1027,7 @@
           const more = K.L('', 'hint'); more.classList.add('sx-ticket-why'); more.hidden = true;
           fit.append(...(lead ? [lead] : []), card, more, status, why, K.sp(), K.row(cancel, K.sp(), go));
           const long = card.querySelector('.sui-data-card-body'), under = () => { if (long) more.hidden = !(long.scrollHeight - long.clientHeight - long.scrollTop > 8); more.textContent = more.hidden ? '' : 'MORE BELOW'; };
-          if (long && typeof ResizeObserver === 'function') { long.addEventListener('scroll', under, { passive: true }); const seen = new ResizeObserver(under); seen.observe(long); for (const x of long.querySelectorAll('.sx-ticket-value, .sx-ticket-full')) seen.observe(x); }
+          if (long && typeof ResizeObserver === 'function') { long.addEventListener('scroll', under, { passive: true }); const seen = new ResizeObserver(() => requestAnimationFrame(under)); seen.observe(long); for (const x of long.querySelectorAll('.sx-ticket-value, .sx-ticket-full')) seen.observe(x); }
           if (typeof opts.why === 'function') { fit.addEventListener('input', judge); fit.addEventListener('change', judge); if (typeof MutationObserver === 'function') new MutationObserver(judge).observe(card, { subtree: true, childList: true, characterData: true }); judge(); }
           /* The keys never start on the act that signs: they start in the ticket's first field, else on CANCEL
              (Enter there puts the ticket away; the verb is a deliberate Tab on). */

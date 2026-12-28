@@ -119,6 +119,7 @@
 .mw-pick { min-width: 0; max-width: 60%; background: var(--surface-default); color: var(--text-body); border: 1px solid var(--border); }
 .mw-shed { gap: var(--spacing-xs); max-height: 160px; overflow: hidden auto; }
 .mw-drawer-respond [data-step] { gap: var(--spacing-xs); border-top: 1px solid var(--border-subtle); padding-top: var(--spacing-xs); }
+.mw-drawer-respond [data-step] .sui-screen-btn { margin-inline-start: auto; }
 .mw-drawer-respond [data-race] { gap: 2px; }
 
 /* R4: the RACE strip (the raider's proof window against your answer, seconds) and IN REACH beside the map. */

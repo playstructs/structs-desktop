@@ -1680,7 +1680,7 @@
     const g = guards[0], gty = typeOf(g), guarded = cmd ? guardsOf(s, cmd).length : 0;
     const fact_ = (k, v, tone) => K.kv(k, v, tone);
     const step = (n, label, words_, verb, act, done) => {
-      const r = K.col(K.tight(K.L(String(n), 'hint'), K.L(label, done ? 'hint' : 'primary'), K.sp(), K.L(words_, done ? 'hint' : null)), act && !done ? K.tight(K.sp(), K.btn(verb, 'secondary', act)) : null);
+      const r = K.col(K.tight(K.L(String(n), 'hint'), K.L(label, done ? 'hint' : 'primary'), ...(act && !done ? [] : [K.sp(), K.L(words_, 'hint')])), act && !done ? K.tight(K.L(words_), K.sp(), K.btn(verb, 'secondary', act)) : null);
       r.dataset.step = String(n); return r;
     };
     /* R4: the race in seconds: the raider's proof (mcp_raid_race: their rate when knowable, else ours) against how long

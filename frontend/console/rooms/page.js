@@ -9,7 +9,7 @@
   const K = window.Kit, Live = window.ConsoleLive, F = window.ConsoleFrame, Field = window.ConsoleField, Odds = window.ConsoleOdds;
   const { chunk, scr, panel, door, learn, nameOf, faceOf, figure } = window.ConsoleParts;
   const el = K.el, num = Live.pure.num, { s: small, face, n0 } = F, War = () => window.ConsoleWar;
-  const low = t => { t = String(t || ''); return t ? t[0].toUpperCase() + t.slice(1).toLowerCase() : ''; };
+  const low = K.low;
   const row = (cls, ...kids) => { const r = el('div', cls); K.add(r, kids); return r; };
   const ore = v => (v === null || v === undefined ? '—' : window.StructsUnits ? window.StructsUnits.fmtScale(v, 'ore') : n0(v));
   const pct = p => (p === null || p === undefined ? '—' : Math.round(p * 100) + '%');

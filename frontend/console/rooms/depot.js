@@ -32,7 +32,7 @@
   }
 
   /* ── What a depot is, in one glance ── */
-  const stateOf = d => (!d.station ? ['No station: nothing trades', 'hint'] : d.short_mw > 0 ? ['Short of ' + mw(d.short_mw) + ': closed, and open to attack', 'destructive'] : !(d.listings || []).some(l => num(l.ask) || num(l.bid)) ? ['No prices set', 'hint'] : (d.listings || []).some(l => l.can_buy) ? [many((d.listings || []).filter(l => l.can_buy).length, 'ship type') + ' for sale', 'primary'] : ['Buying only', null]);
+  const stateOf = d => (!d.station ? ['No station, so shut', 'hint'] : d.short_mw > 0 ? ['Short of ' + mw(d.short_mw) + ': closed, and open to attack', 'destructive'] : !(d.listings || []).some(l => num(l.ask) || num(l.bid)) ? ['No prices set', 'hint'] : (d.listings || []).some(l => l.can_buy) ? [many((d.listings || []).filter(l => l.can_buy).length, 'ship type') + ' for sale', 'primary'] : ['Buying only', null]);
 
   function depot(ctx, rest0) {
     const { gid, rest } = C.about(rest0), r = C.of(gid), R = { page: 'depot', sub: 'command', gid, rest: [] }, mem = { type: rest[0] === 'type' ? Number(rest[1]) || null : null, desk: ['import', 'money', 'station'].includes(rest[0]) ? rest[0] : null, who: null, f: {} };

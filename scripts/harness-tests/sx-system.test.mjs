@@ -35,7 +35,7 @@ const parts = w => $$(w, '[data-at^="part "]').map(say);
   const links = (o = {}) => ({ player_id: '1-194', guild_id: '0-1', helping: true, bus: { node_stalled: false, node_lag: 0 }, pherals: [{ player: '1-61' }, { player: '1-322' }], cluster: { cluster: { id: '0-1', name: 'Orbital Hydro' }, work: { state: 'running' } }, ...o });
   const comms = (state, o = {}) => ({ networks: [{ guild_id: '0-1', guild_name: 'Orbital Hydro', homeserver: 'https://matrix.oh.test', active: true, logged_in: state === 'live', user_id: '@1-194:oh.test', state, since_ms: NOW - 300e3, reason: null, ...o }], any: true });
   const [a, b, c] = await Promise.all([at('#settings/health', { crew_links: links(), matrix_status: comms('live') }), at('#settings/health', { crew_links: links({ helping: false }), matrix_status: comms('expired') }), at('#settings/health', { crew_links: links({ bus: { node_stalled: true, node_lag: 45 } }) })]);
-  check('the Cluster and Comms are parts of their own, in Work\'s and Comms\' words', /CLUSTERIn sync, 2 in the cluster/.test(id(a, 'part cluster')) && /COMMSConnected/.test(id(a, 'part comms')), id(a, 'part cluster') + ' ' + id(a, 'part comms'));
+  check('the Cluster and Comms are parts of their own, in Work\'s and Comms\' words', /CLUSTERIn sync, 2 helpers/.test(id(a, 'part cluster')) && /COMMSConnected/.test(id(a, 'part comms')), id(a, 'part cluster') + ' ' + id(a, 'part comms'));
   check('an expired Comms session is a part behind', /Session expired/.test(id(b, 'part comms')) && /2 PARTS BEHIND/.test(text(b)), text(b).slice(0, 90) + id(b, 'part comms'));
   check('a Cluster held back by its node says how far', /45 blocks behind/.test(id(c, 'part cluster')), id(c, 'part cluster'));
 }

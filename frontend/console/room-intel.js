@@ -223,6 +223,11 @@
   }
   const ring = (s, key) => (s.series || []).map(p => (p ? p[key] : null));
   const last = vals => { const v = clean(vals); return v.length ? v[v.length - 1] : null; };
+  /* What one block holds swings from none to dozens, and the newest one's own count comes a moment late: a rate is the
+     mean of the last ten blocks, and our part of it is taken over those of them where both were read. */
+  const LATELY = 10, each10 = 'LAST ' + LATELY + ' BLOCKS', mean = v => (v.length ? v.reduce((a, b) => a + Number(b), 0) / v.length : null);
+  const lately = (s, key) => mean(clean(ring(s, key).slice(-LATELY))), rate = v => (v === null ? '\u2014' : v > 0 && v < 10 ? String(Math.round(v * 10) / 10) : int(Math.round(v)));
+  const oursOf = s => { const rows = (s.series || []).slice(-LATELY).filter(p => p && fin(p.our_tx) && fin(p.chain_tx)); return pctOf(mean(rows.map(p => p.our_tx)), mean(rows.map(p => p.chain_tx))); };
   function week(s, key) {
     const rows = (s.history && s.history[key]) || [], out = [];
     for (const r of rows) { if (fin(r && r.sum)) out.push(Number(r.sum)); else if (out.length) out.push(out[out.length - 1]); }
@@ -234,27 +239,27 @@
         /* The hourly ring's own stretch: its first row to its last (a row an hour while the app runs, so a week of rows can span longer). */
         ringSpan = (rows => { const a = rows.find(r => r && fin(r.ts_ms)), z = rows.slice().reverse().find(r => r && fin(r.ts_ms)); return a && z && Number(z.ts_ms) > Number(a.ts_ms) ? 'LAST ' + K.span((Number(z.ts_ms) - Number(a.ts_ms)) / 1000) : count(rows.length, 'SAMPLE', 'SAMPLES'); }), blocks = 'LAST ' + int((s.series || []).length) + ' BLOCKS', wattText = v => K.watts(v).textContent;
       return [K.grid(3,
-        card('ACTS PER BLOCK', int(last(ring(s, 'chain_tx'))), 'NOW', scaled(ring(s, 'chain_tx'), 'line', h, null, 'Chain acts per block', blocks)),
+        card('ACTS PER BLOCK', rate(lately(s, 'chain_tx')), each10, scaled(ring(s, 'chain_tx'), 'line', h, null, 'Chain acts per block', blocks)),
         card('ACTIVE THIS HOUR', int(t.live_1h), 'PLAYERS', scaled(hours.slice(-24).concat(fin(t.live_1h) ? [t.live_1h] : []), 'bars', h, null, 'Players active in the hour, sampled hourly', ringSpan(live.slice(-24)))),
         card('RAIDS', int(t.raids_active), 'LIVE NOW', scaled(ring(s, 'raids'), 'line', h, 'accent-destructive', 'Raids live at each block', blocks)),
-        card('ALPHA SENDS / BLOCK', int(last(ring(s, 'transfers'))), 'NOW', scaled(ring(s, 'transfers'), 'line', h, 'accent-secondary', 'Alpha sends per block', blocks)),
+        card('ALPHA SENDS / BLOCK', rate(lately(s, 'transfers')), each10, scaled(ring(s, 'transfers'), 'line', h, 'accent-secondary', 'Alpha sends per block', blocks)),
         card('STRUCTS', short(t.structs_total), 'NOW', scaled(ring(s, 'structs'), 'line', h, null, 'Structs in the galaxy', blocks, short)),
         card('POWER DRAWN', K.watts(t.structs_draw), 'GALAXY', scaled((week(s, 'structs_load').length > 1 ? week(s, 'structs_load') : ring(s, 'draw')).concat(fin(t.structs_draw) ? [t.structs_draw] : []), 'line', h, null, 'Power drawn by structs', week(s, 'structs_load').length > 1 ? '7 DAYS' : blocks, wattText)),
         card('ACTIVE TODAY', int(t.live_24h), 'PLAYERS', scaled(days.concat(fin(t.live_24h) ? [t.live_24h] : []), 'line', h, null, 'Players active in the day, sampled hourly', ringSpan(live))),
         card('STORED ORE · 7 DAYS', oreText(last(week(s, 'ore'))), 'AT RISK', scaled(week(s, 'ore'), 'line', h, 'text-warning', 'Stored ore over 7 days', '7 DAYS', oreText)),
-        card('COMBAT / BLOCK', int(last(ring(s, 'combat'))), 'NOW', scaled(ring(s, 'combat'), 'bars', h, 'accent-destructive', 'Combat per block', blocks))),
+        card('COMBAT / BLOCK', rate(lately(s, 'combat')), each10, scaled(ring(s, 'combat'), 'bars', h, 'accent-destructive', 'Combat per block', blocks))),
       K.flow(K.L('PLAYERS KNOWN', 'hint'), K.L(int(t.players_known)), K.L('STRUCTS DESTROYED TODAY', 'hint'), K.L(int(t.destroyed_24h)), K.sp(), K.L('BLOCK ' + int(s.block_height), 'hint'))];
     },
     galaxy(s) {
-      const t = s.totals || {}, ours = last(ring(s, 'our_tx')), all = last(ring(s, 'chain_tx')), blocks = 'LAST ' + int((s.series || []).length) + ' BLOCKS';
+      const t = s.totals || {}, blocks = 'LAST ' + int((s.series || []).length) + ' BLOCKS';
       return [tightGrid(6, K.stat('PLAYERS', short(t.players)), K.stat('GUILDS', int(t.guilds)), K.stat('PLANETS', short(t.planets_total)), K.stat('FLEETS', short(t.fleets_total), fin(t.fleets_away_now) ? int(t.fleets_away_now) + ' AWAY' : ''), K.stat('STRUCTS', short(t.structs_total)), K.stat('DESTROYED', int(t.destroyed_24h), 'STRUCTS · TODAY')),
         K.grid(3,
-          card('CHAIN ACTS / BLOCK', int(all), 'NOW', scaled(ring(s, 'chain_tx'), 'line', 36, null, 'Chain acts per block', blocks)),
-          card('OURS / BLOCK', int(ours), pctOf(ours, all), scaled(ring(s, 'our_tx'), 'line', 36, 'accent-secondary', 'Our acts per block', blocks)),
+          card('CHAIN ACTS / BLOCK', rate(lately(s, 'chain_tx')), each10, scaled(ring(s, 'chain_tx'), 'line', 36, null, 'Chain acts per block', blocks)),
+          card('OURS / BLOCK', rate(lately(s, 'our_tx')), oursOf(s), scaled(ring(s, 'our_tx'), 'line', 36, 'accent-secondary', 'Our acts per block', blocks)),
           card('LIVE RAIDS', int(t.raids_active), 'NOW', scaled(ring(s, 'raids'), 'line', 36, 'accent-destructive', 'Raids live at each block', blocks)),
-          card('ALPHA SENDS / BLOCK', int(last(ring(s, 'transfers'))), 'NOW', scaled(ring(s, 'transfers'), 'line', 36, null, 'Alpha sends per block', blocks)),
-          card('COMBAT / BLOCK', int(last(ring(s, 'combat'))), 'NOW', scaled(ring(s, 'combat'), 'bars', 36, 'accent-destructive', 'Combat per block', blocks)),
-          card('GAME EVENTS / BLOCK', int(last(ring(s, 'events'))), 'NOW', scaled(ring(s, 'events'), 'line', 36, null, 'Game events per block', blocks))),
+          card('ALPHA SENDS / BLOCK', rate(lately(s, 'transfers')), each10, scaled(ring(s, 'transfers'), 'line', 36, null, 'Alpha sends per block', blocks)),
+          card('COMBAT / BLOCK', rate(lately(s, 'combat')), each10, scaled(ring(s, 'combat'), 'bars', 36, 'accent-destructive', 'Combat per block', blocks)),
+          card('GAME EVENTS / BLOCK', rate(lately(s, 'events')), each10, scaled(ring(s, 'events'), 'line', 36, null, 'Game events per block', blocks))),
         K.flow(K.L('ACTIVE THIS HOUR', 'hint'), K.L(int(t.live_1h), 'primary'), K.L('TODAY', 'hint'), K.L(int(t.live_24h)), K.L('NEW · 7 DAYS', 'hint'), K.L(int(t.new_players_7d)), K.sp(), K.link('CHART ANY OF THESE', '#settings/signals/charts'))];
     },
     economy(s) {
@@ -274,10 +279,10 @@
       const blocks = 'LAST ' + int((s.series || []).length) + ' BLOCKS', t = s.totals || {}, cap = last(ring(s, 'gate_cap')), flight = last(ring(s, 'gate_in_flight')), levels = Array.isArray(t.charge_levels) ? t.charge_levels : null;
       const left = K.stack(
         tightGrid(4, stage('QUEUED', int(last(ring(s, 'gate_queued'))), 'TO SIGN'), stage('IN FLIGHT', int(flight), fin(cap) ? 'OF ' + int(cap) : ''), stage('WAITING', int(last(ring(s, 'pool_pending'))), 'PROOFS'), stage('RUNNING', int(last(ring(s, 'pool_running'))), 'PROOFS', 'primary')),
-        K.grid(2, card('OURS / BLOCK', int(last(ring(s, 'our_tx'))), pctOf(last(ring(s, 'our_tx')), last(ring(s, 'chain_tx'))), scaled(ring(s, 'our_tx'), 'line', 40, 'accent-secondary', 'Our acts per block', blocks)),
-          card('PROOFS SOLVED / BLOCK', int(last(ring(s, 'proofs'))), 'NOW', scaled(ring(s, 'proofs'), 'bars', 40, null, 'Proofs solved per block', blocks)),
+        K.grid(2, card('OURS / BLOCK', rate(lately(s, 'our_tx')), oursOf(s), scaled(ring(s, 'our_tx'), 'line', 40, 'accent-secondary', 'Our acts per block', blocks)),
+          card('PROOFS SOLVED / BLOCK', rate(lately(s, 'proofs')), each10, scaled(ring(s, 'proofs'), 'bars', 40, null, 'Proofs solved per block', blocks)),
           card('SIGNING QUEUE', int(last(ring(s, 'gate_queued'))), 'QUEUED', scaled(ring(s, 'gate_queued'), 'line', 40, 'text-warning', 'Signing queue depth', blocks)),
-          card('ORE CYCLES / BLOCK', int(last(ring(s, 'mine_starts'))), 'MINE', scaled(ring(s, 'mine_starts'), 'bars', 40, null, 'Ore cycles per block', blocks))));
+          card('ORE CYCLES / BLOCK', rate(lately(s, 'mine_starts')), 'MINE', scaled(ring(s, 'mine_starts'), 'bars', 40, null, 'Ore cycles per block', blocks))));
       const right = K.stack(
         K.sec('WHAT LIMITS US', K.kv('SIGNING', fin(flight) && fin(cap) ? int(flight) + ' OF ' + int(cap) : '—', fin(flight) && fin(cap) && Number(flight) >= Number(cap) ? 'warning' : 'primary'), K.kv('QUEUED', int(last(ring(s, 'gate_queued')))), K.kv('PROOFS WAITING', int(last(ring(s, 'pool_pending')))), K.link('SIGNING', '#settings/status/signing'), K.link('WORK', '#cluster/engine')),
         K.sec('OURS BY CHARGE', levels ? [K.bars(levels.map(v => Number(v) || 0), 36, null, 'Our players by charge level'), K.tight(K.L('0', 'hint'), K.sp(), K.L('5', 'hint'))] : K.empty('NOT READ YET')));
@@ -387,7 +392,7 @@
   /* The backend writes each line as a sentence. Its internal words are put the way the Console says them. */
   /* An optional plural the backend left open, "4 player(s)", is closed by its number: 1 PLAYER, 4 PLAYERS. */
   const plural = text => text.replace(/(\d[\d,.]*)(\s*(?:\u00b5g|mg|kg|Mg|g)?\s+)((?:[A-Za-z/:'-]+ ){0,2}?)([A-Za-z]+)\((s|es)\)/g, (m, n, gap, mid, word, tail) => n + gap + mid + word + (Number(n.replace(/,/g, '')) === 1 ? '' : tail)).replace(/\((s|es)\)/g, '$1');
-  const SAY = [[/failed to execute message; message index: \d+: /gi, ''], [/ → cleared[;,]? \(?falls back to its role(?:'s built-in)?\)?/gi, ' → its role'], [/\bvirtual player(s?)\b/gi, 'Replicant$1'], [/\bprofile\b/gi, 'behaviour'], [/\btx\b/gi, 'signing'], [/\bcrew\b/gi, 'Cluster'], [/\bpherals?\b/gi, 'Cluster member'], [/\bweb dashboard\b/gi, 'web board']];
+  const SAY = [[/player \([\d-]+\) cannot afford \w+: requires \S+/gi, 'the account cannot pay for it'], [/\bmine\/refine task(s?)\b/gi, 'step$1'], [/failed to execute message; message index: \d+: /gi, ''], [/ → cleared[;,]? \(?falls back to its role(?:'s built-in)?\)?/gi, ' → its role'], [/\bvirtual player(s?)\b/gi, 'Replicant$1'], [/\bprofile\b/gi, 'behaviour'], [/\btx\b/gi, 'signing'], [/\bcrew\b/gi, 'Cluster'], [/\bpherals?\b/gi, 'Cluster member'], [/\bweb dashboard\b/gi, 'web board']];
   const said = text => SAY.reduce((t, [re, to]) => t.replace(re, to), plural(String(text == null ? '' : text)));
   /* An Alpha amount in a line's words is grams ("25g", "1.20kg"; an older line's "25α" is read as grams first). */
   const GRAMS = '(\\d[\\d,]*(?:\\.\\d+)?)\\s?(\\u00b5g|\\u03bcg|mg|kg|Mg|Gg|Tg|Pg|g)(?![A-Za-z\\u00b5\\u03bc])';

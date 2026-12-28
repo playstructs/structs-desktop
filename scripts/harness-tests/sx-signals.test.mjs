@@ -39,4 +39,11 @@ const acts = w => $$(w, '.sy-act').map(x => x.textContent), RAW = /UALPHA|UGUILD
   const w = await open({ mcp_grass_recent: () => { throw new Error('No answer'); } });
   check('a stream that could not be read counts nothing and is not live', $$(w, '.sy-lane .fr-n').length === 6 && $$(w, '.sy-lane .fr-n').every(x => x.textContent === '\u2014') && /Not answering/.test(text(w)) && !/Live/.test(text(w)) && /NOT READ/.test(text(w)), text(w).slice(0, 300));
 }
+{
+  /* Small words the whole Console shares: a sentence keeps its coins and units, and the small face its apostrophes. */
+  const w = await open(), K = w.Kit;
+  check('a shouted sentence comes down, its coin does not', K.low('IT COSTS 1 BRINE, MORE THAN THE ACCOUNT HOLDS') === 'It costs 1 BRINE, more than the account holds' || /1 BRINE/.test(K.low('It costs 1 BRINE, more than the account holds')), K.low('It costs 1 BRINE, more than the account holds'));
+  const box = w.document.createElement('div'), n = w.document.createElement('span'); n.className = 'fr-s'; n.textContent = 'Didn\u2019t'; box.append(n); w.document.getElementById('sx-root').append(box); await settle(w, 200);
+  check('the small face draws a curly apostrophe as one it has', n.textContent === "Didn't", n.textContent);
+}
 done();

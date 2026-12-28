@@ -73,9 +73,9 @@
         ['On your replicants', rr ? Y.sum(rr, 'alpha_ualpha') : null, 'c'], ['Coming back', inf ? Y.sum(inf.pending || [], 'amount_ualpha') : null, 'd']];
     }
     function head() {
-      const parts = split(), read_ = parts.filter(p => p[1] !== null), all = read_.reduce((n, p) => n + p[1], 0), days = v('days') && v('days').rows, now = days && days[days.length - 1], bar = el('div', 'yo-bar'), row = el('div', 'yo-parts'), first = el('div', 'gl-line');
+      const parts = split(), read_ = parts.filter(p => p[1] !== null), all = read_.reduce((n, p) => n + p[1], 0), days = v('days') && v('days').rows, now = days && days[days.length - 1], since = now && num(now.start_ms) !== null ? 'since ' + (t => String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'))(new Date(now.start_ms)) : 'today', bar = el('div', 'yo-bar'), row = el('div', 'yo-parts'), first = el('div', 'gl-line');
       if (!read_.length) return top.replaceChildren(C.missing(r, ['inv', 'inf'], paint));
-      first.append(big(grams(all), read_.length === parts.length ? 'Alpha, all of it' : 'Alpha read so far'), el('span', 'sp'), facts([[now && num(now.in_ualpha) !== null ? '+' + grams(now.in_ualpha) : '—', 'came in today', 'primary'], [now && num(now.out_ualpha) !== null ? (num(now.out_ualpha) ? '−' : '') + grams(now.out_ualpha) : '—', 'went out today']]));
+      first.append(big(grams(all), read_.length === parts.length ? 'Alpha, all of it' : 'Alpha read so far'), el('span', 'sp'), facts([[now && num(now.in_ualpha) !== null ? '+' + grams(now.in_ualpha) : '—', 'came in ' + since, 'primary'], [now && num(now.out_ualpha) !== null ? (num(now.out_ualpha) ? '−' : '') + grams(now.out_ualpha) : '—', 'went out ' + since]]));
       const soon = ((v('inf') && v('inf').pending) || []).map(p => num(p.eta_secs)).filter(x => x !== null).sort((a, b) => a - b)[0];
       for (const [w, n, c] of parts) {
         if (n > 0) { const s = el('span', 'yo-' + c); s.style.flexGrow = String(n / all); s.title = w + ' ' + grams(n); bar.append(s); }

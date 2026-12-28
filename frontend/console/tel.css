@@ -192,7 +192,9 @@ body[data-window="messages"] #sx-over > * { pointer-events: auto; }
 .tel-pin .acts { display: flex; align-items: center; flex-wrap: wrap; }
 .tel-pin.fold { padding: 4px; }
 .tel-pin.fold .bar { min-height: 48px; }
-.tel-pin.fold .say { flex: 1; min-width: 0; color: var(--tel-tab-ink); }
+.tel-pin.fold .say { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tel-tab-ink); }
+.tel-pin.fold .bar .tel-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tel-pin.fold .bar > .tel-key, .tel-pin.fold .bar > .tel-big { flex: none; }
 .tel-pin.fold .tel-big { margin-left: 0; font-size: 16px; line-height: 24px; }
 .tel-pinned { display: flex; align-items: center; gap: var(--tel-3); padding: var(--tel-2) var(--tel-5); border-bottom: 2px solid var(--tel-inset-hi); }
 .tel-pinned .tel-name { color: var(--tel-quiet); }
@@ -211,6 +213,7 @@ body[data-window="messages"] #sx-over > * { pointer-events: auto; }
 .tel-msg.cont > .ctime { display: block; visibility: hidden; }
 .tel-msg.cont:hover > .ctime { visibility: visible; }
 .tel-msg .who { display: flex; align-items: baseline; gap: 0 var(--tel-3); flex-wrap: wrap; }
+.tel-msg .who > .tel-name { white-space: normal; min-width: 0; }
 .tel-msg .who .tel-tag { align-self: center; }
 .tel-msg.mine > .said > :is(.who, p) > :is(.tel-name, .cn) { color: var(--tel-you); }
 .tel-msg.rivalm > .said > :is(.who, p) > :is(.tel-name, .cn) { color: var(--tel-rival); }
@@ -442,6 +445,13 @@ body[data-window="messages"] #sx-over > * { pointer-events: auto; }
   .tel-panel { position: absolute; z-index: 5; right: 16px; top: calc(var(--tel-under, 56px) + 6px); bottom: 96px; width: 320px; box-shadow: 0 0 0 2px var(--tel-bezel); }
   .tel-panel.thread { width: 420px; }
 }
+/* Too narrow for both: the name stands, its gloss goes. */
+@media (max-width: 899px) {
+  .tel-tab .topic, .tel-pin.fold .say { display: none; }
+  .tel-tab .tel-title, .tel-pin.fold .bar .tel-title { font: 16px/20px var(--tel-said); white-space: normal; text-overflow: clip; }
+  .tel-pin.fold .bar .tel-title { flex: 1 1 0; border-bottom: 0; }
+  .tel-pin.fold .bar { gap: var(--tel-2); }
+}
 @media (max-width: 1151px) {
   .tel-window, .tel-window.with-panel, .tel-window.with-panel.with-thread { grid-template-columns: 52px 216px minmax(0, 1fr); }
   .tel-tab .topic { flex-basis: 60px; }
@@ -451,6 +461,8 @@ body[data-window="messages"] #sx-over > * { pointer-events: auto; }
   .tel-page > .aside { border: 0; }
   .tel-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+@media (max-width: 719px) { .tel-window, .tel-window.with-panel, .tel-window.with-panel.with-thread { grid-template-columns: 52px 172px minmax(0, 1fr); } }
 
 /* ── Motion: stepped and short, none under Reduce Motion ──────────────── */
 @media (prefers-reduced-motion: no-preference) {

@@ -8,7 +8,7 @@
 (function () {
   'use strict';
   const K = window.Kit, S = window.ConsoleServices, Paint = window.ConsolePaint, P = window.ConsoleParts, E = window.EnergyActs, G = window.ConsoleGrid, X = window.ConsoleEnergy;
-  const { chunk, scr, panel, door } = P, { R, data, by, all, title, whose, swap, head, missing, n0, clamp, small, many, err, low, lap, go, at, button, words, cut, mw, num, facts, foot, after, isId } = X, el = K.el, up = K.up;
+  const { chunk, scr, panel, door } = P, { R, data, by, all, title, called, brief, whose, swap, head, missing, n0, clamp, small, many, err, low, lap, go, at, button, words, cut, mw, num, facts, foot, after, isId } = X, el = K.el, up = K.up;
   const mem = { id: null, set: null, find: '', draft: new Map(), build: null };
   /* One step of a stepper: a tenth of the figure's own size, so 40 GW moves by one and 900 MW by ten. */
   const stepOf = v => Math.max(1000, Math.pow(10, Math.floor(Math.log10(Math.max(v, 10000)))) / (v / Math.pow(10, Math.floor(Math.log10(Math.max(v, 10000)))) < 5 ? 10 : 5));
@@ -86,7 +86,7 @@
         const btn = (icon, say, to, shut) => { const y = K.btn('', 'secondary', () => set(to)); y.replaceChildren(K.ic(icon, 'sm')); y.setAttribute('aria-label', say + ' for ' + (st ? title(st) : z.id)); if (shut) K.disable(y, true); return at(y, icon + z.id); };
         const fig = at(door('eg-num', 'Set the power of ' + z.id, () => E.grid.setPowerTicket(ctx, o, z, (num(src.spare_mw) || 0) + (z.power_mw || 0)).then(ok => ok && reload())), 'num' + z.id); fig.append(small(mw(v), mem.draft.has(z.id) ? 'warning' : '')); if (!z.can_power) K.disable(fig, true);
         i.style.width = clamp(v / max * 100, v ? 1 : 0, 100) + '%'; bar.append(i); const eff = d ? ((d.losing || {}).count ? [n0(d.losing.count) + ' would go dark', 'destructive'] : (d.regaining || {}).count ? [n0(d.regaining.count) + ' back on', 'primary'] : [mw(d.share_after_mw) + ' each', '']) : st ? [many(st.connections || 0, 'player') + (st.dark ? ', ' + n0(st.dark) + ' dark' : ''), st.dark ? 'warning' : 'hint'] : ['Feeds nobody', 'warning'];
-        box.append(btn('subtract', 'Less', v - step, !z.can_power || v <= 0), fig, btn('add', 'More', v + step, !z.can_power || spare < 1000)); x.append(words(cut(K.L(st ? title(st) : z.id)), cut(small(...eff))), bar, box); return x;
+        box.append(btn('subtract', 'Less', v - step, !z.can_power || v <= 0), fig, btn('add', 'More', v + step, !z.can_power || spare < 1000)); x.append(words(cut(K.L(st ? brief(st) : z.id)), cut(small(...eff))), bar, box); return x;
       });
       const bad = plan && (plan.effect.stations || []).reduce((n, z) => n + ((z.losing || {}).count || 0), 0), f = foot(small(says === 'CHECKING' ? 'Checking' : says ? says : mem.draft.size ? mw(Math.max(0, spare)) + ' spare after' : mw(X.safe(src)) + ' spare', says && says !== 'CHECKING' ? 'destructive' : spare < 0 ? 'destructive' : 'hint'), K.sp());
       if (mem.draft.size) { const go_ = at(button(bad ? 'SAVE, ' + n0(bad) + ' GO DARK' : 'SAVE THE SPLIT', bad ? 'destructive' : 'primary', () => { const ch = [...mem.draft].map(([id, v]) => ({ allocation: id, power_mw: v })); E.grid.ask(ctx, o, 'share', { changes: ch, adds: [] }, p => ({ title: 'Save the split', verb: 'SAVE IT', tone: bad ? 'destructive' : 'primary', done: 'SAVED', rows: [...ch.map(c => { const z = rs.find(y => y.id === c.allocation) || {}, st = z.destination ? o.by.get(z.destination) || { id: z.destination } : null; return [st ? title(st) : c.allocation, K.tight(E.W(z.power_mw), K.L('→', 'hint'), c.power_mw ? E.W(c.power_mw, 'primary') : K.L('STOPPED', 'warning'))]; }), ...((p && p.effect && p.effect.stations) || []).filter(z => (z.losing || {}).count).map(z => ['GO DARK ON ' + title(o.by.get(z.id) || { id: z.id }), n0(z.losing.count), 'destructive'])], after: reload })); }), 'save'); if (!plan) K.disable(go_, true); f.append(at(button('PUT BACK', 'secondary', () => { mem.draft.clear(); tryIt(); }), 'undo'), go_); }
@@ -108,7 +108,7 @@
         isId(acct.guild_id, 0) && (may.cap || isEntry) ? row('entry', 'guild', 'NEW MEMBERS LAND HERE', isEntry ? 'Yes' : 'No', T.entry, closing || (isEntry ? 'They do now' : null)) : null,
         row('access', 'key', 'WHO MAY DO WHAT', s.ours ? 'By rank or by name' : 'See the rights', page('access')),
         s.ours ? row('sells', 'send-alpha', 'SELL ITS POWER', sold ? 'You have an offer on it' : mw(((o.sources || []).find(z => z.id === s.id) || {}).spare_mw || 0) + ' left', sold ? page('sells') : go('#energy/market/new/' + s.id), closing) : null,
-        may.cap ? row('name', 'settings', 'NAME AND PICTURE', low(title(s)), T.name, closing) : null,
+        may.cap ? row('name', 'settings', 'NAME AND PICTURE', called(s), T.name, closing) : null,
         may.close ? row('close', 'close', 'CLOSE IT', d.closing ? n0(d.closing.left) + ' left to move' : s.connections ? 'Its players move off' : 'It is empty', T.close, d.closing ? 'Closing, ' + n0(d.closing.left) + ' left' : closing, 'destructive') : null,
         one_ && one_.err ? small(one_.err, 'warning') : null);
       if (auto && d) { const f = T[{ players: 'connect' }[auto] || auto]; auto = null; if (f) setTimeout(() => { if (ctx.alive()) f(); }, 0); }
@@ -130,7 +130,7 @@
   /* Yours, off one station and onto another: how many, and the ones who are dark go first. */
   function moveTicket(ctx, g, s, then) {
     let to = null, n = Math.min(100, s.dark && s.yours ? Math.min(s.dark, s.yours) : s.yours || 1);
-    return E.grid.gridTicket(ctx, g, { title: 'Move players off ' + low(title(s)), verb: 'MOVE THEM', act: 'move_players', done: 'MOVED', after: then,
+    return E.grid.gridTicket(ctx, g, { title: 'Move players off ' + called(s), verb: 'MOVE THEM', act: 'move_players', done: 'MOVED', after: then,
       args: () => (to && n > 0 ? { station: to, from: s.id, count: n } : null),
       fields: run => { const f = K.entry('How many', '0', String(n), v => { const c = Number(String(v).replace(/[, ]/g, '')); n = Number.isSafeInteger(c) && c > 0 ? c : 0; run(); }); f.field.inputMode = 'numeric'; return [['HOW MANY', f], ['TO', E.grid.stationSelect(g, null, [s.id], v => { to = v || null; run(true); }, 'Where they go', 'PICK A STATION')]]; },
       extra: p => { const e = p.effect || {}, t = e.station; return [e.picked && e.picked.length !== n ? ['MOVES', n0(e.picked.length) + ' OF ' + n0(n), 'warning'] : null, (e.movers_short || []).length ? ['STILL DARK THERE', n0(e.movers_short.length), 'destructive'] : null, t ? ['ON IT AFTER', n0(t.connections_after)] : null]; } });

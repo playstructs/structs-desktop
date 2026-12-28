@@ -24,7 +24,7 @@ check('rent: signs the seller, milliwatts and blocks', last(w, 'mcp_energy_rent'
 
 /* ── What you rent ── */
 w = await at('#energy/market/rented'); t = text(w);
-check('you rent: what, from whom, where it lands and when it ends, then what has ended', /2KW RENTED/.test(t) && /Lands on North ring/.test(t) && /Ends in 35 min/.test(t) && /ENDED11-12/.test(t), t);
+check('you rent: what, from whom, where it lands and when it ends, then what has ended', /2KW RENTED/.test(t) && /Lands on North Ring/.test(t) && /Ends in 35 min/.test(t) && /ENDED11-12/.test(t), t);
 await tap(w, 'x11-40', 300); await type(w, 'Blocks to add', 1000).catch(() => {}); check('you rent: EXTEND asks here', /EXTEND RENTAL 11-40/i.test(ftext(w)), ftext(w)); w.close();
 w = await at('#energy/market/rented', { terminal_agreements: refuse('could not list agreements: timeout'), terminal_rental_history: refuse('The guild index is still catching up.') });
 check('you rent: neither list read, each says why', /COULD NOT LIST AGREEMENTS: TIMEOUT/i.test(text(w)) && !/NOTHING RENTED/.test(text(w)), text(w)); w.close();

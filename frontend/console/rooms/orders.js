@@ -89,6 +89,8 @@
   /* Raid with nothing worth raiding is waiting for work; it is not stuck. */
   const idle = o => o.state === 'blocked' && o.blocked_by === 'targets';
   /* What it is holding out for: the least score it goes for, where that is what stopped it. */
+  /* What an Order signed this hour: what its limit counts, or all of it where there is none. */
+  const didOf = l => (l.limit === null && num(l.signed) !== null ? num(l.signed) : num(l.used) || 0);
   const waits = o => {
     /* The largest of its reasons: "341 too little ore". */
     const most = String(o.blocked_detail || '').split(' · ').map(p => /^([\d,]+) (too little ore|under score \d+)$/.exec(p.trim())).filter(Boolean).sort((a, b) => Number(b[1].replace(/,/g, '')) - Number(a[1].replace(/,/g, '')))[0];
@@ -99,8 +101,8 @@
 
   function keyImage(id, share, on) {
     const x = el('span', 'od-key'), back = el('i', 'od-key-b'), fill = el('i', 'od-key-f' + (WAR.includes(id) ? ' od-war' : ''));
-    if (share > 0) { fill.style.clipPath = 'inset(' + Math.round((1 - Math.max(.18, share)) * 100) + '% 0 0 0)'; x.append(back, fill); } else x.append(back);
-    const i = K.ic(ICON[id], 'md'); if (share >= .5) i.classList.add('od-lit'); x.append(i); x.classList.toggle('od-on', !!on);
+    if (share > 0) { fill.style.clipPath = 'inset(' + Math.round((1 - Math.max(.4, share)) * 100) + '% 0 0 0)'; x.append(back, fill); } else x.append(back);
+    const i = K.ic(ICON[id], 'md'); if (share > 0) i.classList.add('od-lit'); x.append(i); x.classList.toggle('od-on', !!on);
     return x;
   }
   /* What an account-wide Order says for itself. */
@@ -193,7 +195,7 @@
       }
       const fig = el('div', 'od-figs');
       function figures() {
-        const lim = A.data.config.v && A.data.config.v.order_limits, st = Live.state.orders.v, used = lim ? lim.reduce((n, o) => n + (num(o.used) || 0), 0) : null;
+        const lim = A.data.config.v && A.data.config.v.order_limits, st = Live.state.orders.v, used = lim ? lim.reduce((n, o) => n + didOf(o), 0) : null;
         const cap = lim ? lim.filter(o => A.running(o.id)).reduce((n, o) => (n === null || o.limit === null ? null : n + num(o.limit)), 0) : null, q = st && st.signing && num(st.signing.queued);
         const will = peek ? A.effect(rows, peek === 'hold' ? (o, r) => !HOLDS.includes(o) && A.under(o, r) : o => SETS[peek].on.includes(o)) : null;
         const cell = (k, v, sub, t, part) => { const c = el('span', 'od-fig'), bar = el('span', 'fr-bar'); c.append(small(k, 'hint'), figure(el('span', 'fr-n' + (t ? ' sui-text-' + t : '')), v)); if (sub) c.append(small(sub, 'hint')); if (part !== null) { const i = el('b'); i.style.width = Math.round(Math.min(1, part) * 100) + '%'; bar.append(i); c.append(bar); } return c; };
@@ -218,7 +220,7 @@
         else if (o && o.hold) { words = 'Held'; tone = 'warning'; }
         else if (o && o.state === 'holding') words = 'Off';
         else if (!rows.length) { words = !Live.rows() ? 'Not read' : all() ? 'On' : 'Nobody'; tone = all() ? 'accent' : 'hint'; }
-        else if (on && o && o.state === 'blocked') { words = idle(o) ? waits(o) : stuck(o); tone = idle(o) ? 'hint' : 'warning'; }
+        else if (on && o && o.state === 'blocked') { words = idle(o) ? 'On, ' + low(waits(o)).replace(/^./, c => c.toLowerCase()) : stuck(o); tone = idle(o) ? 'hint' : 'warning'; }
         else if (on === rows.length && on) { words = 'On'; tone = 'accent'; } else words = on ? n0(on) + ' of ' + n0(rows.length) : 'Off';
         const ask = T.asked && T.asked.key === 'key-' + id, busy = T.busy === 'key-' + id, shut = !st || (per && (!able.length || !A.data.players.v)) || (!per && !all()) || (T.busy && !busy);
         const row = el('div', 'od-row'), k = door('od-kb', NAME[id] + ', ' + words + (shut ? '' : ', press to turn ' + (per ? (on && on === able.length ? 'off' : 'on') : on ? 'off' : 'on')), () => press(id, rows));
@@ -227,7 +229,7 @@
         nm.classList.add('el'); sub.classList.add('el'); sub.title = o && idle(o) && o.blocked_detail ? low(o.blocked_detail) : words; w.append(nm, sub); box.append(w, K.sp());
         if (ask) { const y = button(T.asked.cost, 'destructive', () => press(id, rows), 'od-yes'); y.setAttribute('aria-label', NAME[id] + ', ' + T.asked.cost); box.replaceChildren(y); }
         else if (busy) box.append(small('Changing', 'hint'));
-        else { const u = all() ? hour.get(id) : null; if (u) { const v = el('span', 'od-h'); v.append(figure(el('span', 'fr-n' + (num(u.used) ? '' : ' sui-text-hint')), n0(num(u.used) || 0)), small('/h', 'hint')); v.title = 'Signed in the last hour' + (u.limit === null ? '' : ', ' + n0(u.limit) + ' at most'); box.append(v); } }
+        else { const u = all() ? hour.get(id) : null; if (u) { const v = el('span', 'od-h'); v.append(figure(el('span', 'fr-n' + (didOf(u) ? '' : ' sui-text-hint')), n0(didOf(u))), small('/h', 'hint')); v.title = 'Signed in the last hour' + (u.limit === null ? '' : ', ' + n0(u.limit) + ' at most'); box.append(v); } }
         row.append(k, box); kids.push(row);
       }
       keys.replaceChildren(...kids);
@@ -275,7 +277,13 @@
     const dirty = () => (draft ? spec.filter(([k]) => JSON.stringify(draft[k]) !== JSON.stringify(before[k])).length : 0) + (limits() && limit !== limit0 ? 1 : 0);
     ctx.cleanup(() => { drop(); T.last = null; T.told = null; });
 
-    const readNext = async () => { if (!S.orderOutlook) return; try { ahead = { v: await S.orderOutlook(id), err: null, at: Date.now() }; } catch (e) { ahead = { v: ahead.v, err: err(e), at: Date.now() }; } if (ctx.alive()) paint(); };
+    /* What Raid would send at but for its score: the richest first, so the score can be judged by what it leaves out. */
+    let missed = [];
+    const readMissed = async () => { if (id !== 'raid' || !S.warTargets) return; try { const v = await S.warTargets('all', 0, 25, 'ore'); missed = (v && v.rows || []).filter(r => r && r.gate && !r.gate.picked && /^score /.test(r.gate.blocked_by || '')).slice(0, 4); } catch (e) { missed = []; } if (ctx.alive()) { sig.side = ''; paintSide(); if (missed.length && Odds) Odds.want(missed.map(r => r.planet)); } };
+    /* A score is not the odds: both stand on the line, as Targets has them. */
+    const Odds = window.ConsoleOdds, oddsOf = p => { const o = Odds && Odds.of(p), a = o && o.all && o.all[0]; return a && a.odds != null ? ', ' + 'odds ' + Math.round(a.odds * 100) + '%' : ''; };
+    if (id === 'raid' && Odds) { const unwatch = Odds.watch(() => { if (ctx.alive() && missed.length) { sig.side = ''; paintSide(); } }); ctx.cleanup(() => { unwatch(); Odds.stop(); }); }
+    const readNext = async () => { readMissed(); if (!S.orderOutlook) return; try { ahead = { v: await S.orderOutlook(id), err: null, at: Date.now() }; } catch (e) { ahead = { v: ahead.v, err: err(e), at: Date.now() }; } if (ctx.alive()) paint(); };
     const readDone = async () => { try { const r = await S.orderActivity(NAME[id]); if (!r || !Array.isArray(r.lines)) throw Error('Not read.'); done = { v: r, err: null }; } catch (e) { done = { v: null, err: err(e) }; } if (ctx.alive()) { sig.side = ''; paint(); } };
     readNext(); readDone();
     const beat = setInterval(() => { if (!document.hidden && ctx.alive()) readNext(); }, 20000); ctx.cleanup(() => clearInterval(beat));
@@ -313,12 +321,12 @@
     }
 
     function paintList() {
-      const lim = new Map(((A.data.config.v && A.data.config.v.order_limits) || []).map(o => [o.id, o])), used = [...lim.values()].reduce((n, o) => n + (num(o.used) || 0), 0), on = [...lim.values()].filter(o => A.running(o.id)), cap = on.some(o => o.limit === null) ? null : on.reduce((n, o) => n + num(o.limit), 0);
+      const lim = new Map(((A.data.config.v && A.data.config.v.order_limits) || []).map(o => [o.id, o])), used = [...lim.values()].reduce((n, o) => n + didOf(o), 0), on = [...lim.values()].filter(o => A.running(o.id)), cap = on.some(o => o.limit === null) ? null : on.reduce((n, o) => n + num(o.limit), 0);
       const k = JSON.stringify([[...lim.values()], ALL.map(o => { const x = A.order(o); return x && [x.state, !!x.hold]; }), Live.state.orders.err]); if (k === sig.list) return; sig.list = k;
       const hd = el('div', 'od-sum'), w = el('span', 'od-mix'), bar = el('span', 'fr-bar'), i = el('b'); w.append(figure(el('span', 'fr-n'), lim.size ? n0(used) : '—'), small(cap ? 'of ' + n0(cap) + ' signed an hour' : 'signed in 1 h', 'hint')); hd.append(w); if (cap) { i.style.width = Math.min(100, used / cap * 100) + '%'; bar.append(i); hd.append(bar); }
       list.replaceChildren(hd, ...ALL.map(o => {
         const x = A.order(o), run = A.running(o), l = lim.get(o), r = door('od-o' + (o === id ? ' wr-on' : ''), NAME[o] + ' settings', () => window.Shell.go('#armada/settings/' + o)); if (o === id) r.setAttribute('aria-current', 'page');
-        const [t, tone] = !x ? [Live.state.orders.err ? '—' : 'Reading', 'hint'] : x.hold ? ['Held', 'warning'] : !run ? ['Off', 'hint'] : idle(x) ? ['No target', 'hint'] : x.state === 'blocked' ? ['Blocked', 'warning'] : [l ? n0(num(l.used) || 0) + (l.limit === null ? '' : ' of ' + n0(l.limit)) : 'On', 'hint'], left = kept.has(o) && o !== id;
+        const [t, tone] = !x ? [Live.state.orders.err ? '—' : 'Reading', 'hint'] : x.hold ? ['Held', 'warning'] : !run ? ['Off', 'hint'] : idle(x) ? ['No target', 'hint'] : x.state === 'blocked' ? ['Blocked', 'warning'] : [l ? n0(didOf(l)) + (l.limit === null ? '' : ' of ' + n0(l.limit)) : 'On', 'hint'], left = kept.has(o) && o !== id;
         r.append(K.ic(ICON[o], 'md', run ? (WAR.includes(o) ? 'destructive' : 'accent') : 'hint'), K.L(K.up(NAME[o]), run ? '' : 'hint'), K.sp(), left ? small('Unsaved', 'accent') : small(t, tone)); r.children[1].classList.add('el'); return r;
       }));
     }
@@ -402,15 +410,19 @@
         const n = v.next, big = el('span', 'cm-mid'), hd = el('div', 'od-sum'), quiet = !n;
         if (!v.on) hd.append(K.L('NOTHING WHILE IT IS OFF', 'hint'));
         else if (quiet) hd.append(K.L(['defend', 'response'].includes(id) ? 'ACTS WHEN WE ARE ATTACKED' : 'NOTHING LISTED', 'hint'));
-        else { figure(big, n0(id === 'harvest' || n.in_hour === undefined ? n.n : n.in_hour)); const w3 = small(id === 'harvest' ? (n.n === 1 ? 'step' : 'steps') + ' left today' + (num(n.now) ? ', ' + n0(n.now) + ' under way' : '') + (num(n.in_hour) ? ', about ' + n0(n.in_hour) + ' an hour' : '') : n.in_hour !== undefined ? 'proofs ripen in the hour, ' + n0(n.now) + ' ready now' : id === 'raid' || id === 'patrol' ? 'targets pass now' : id === 'sweep' ? 'have Alpha to send' : id === 'rebuild_losses' ? 'Command Ships to rebuild' : 'waiting', 'hint'); w3.classList.add('wr-two'); hd.append(big, w3); }
+        else { figure(big, n0(id === 'harvest' || n.in_hour === undefined ? n.n : n.in_hour)); const w3 = small(id === 'harvest' ? (n.n === 1 ? 'step' : 'steps') + ' left today' + (num(n.now) ? ', ' + n0(n.now) + ' under way' : '') + (num(n.in_hour) ? n.in_hour >= n.n ? ', all in the next hour' : ', about ' + n0(n.in_hour) + ' in the next hour' : '') : n.in_hour !== undefined ? 'proofs ripen in the hour, ' + n0(n.now) + ' ready now' : id === 'raid' || id === 'patrol' ? 'targets pass now' : id === 'sweep' ? 'have Alpha to send' : id === 'rebuild_losses' ? 'Command Ships to rebuild' : 'waiting', 'hint'); w3.classList.add('wr-two'); hd.append(big, w3); }
         if (v.on && v.next_look_ms) { const s = (v.next_look_ms - Date.now()) / 1000; hd.append(small(s > 5 ? 'Looks again in ' + wait(s) : 'Looking now', 'hint')); }
         body.append(hd);
         const rows = v.on && n ? (n.rows || []).slice(0, 6) : [], mine = new Map(A.rows().map(r => [r.player_id, r]));
         P.learn(rows.map(r => r.target).filter(Boolean), () => { if (ctx.alive()) { sig.side = ''; paintSide(); } });
         for (const r of rows) {
           const who = r.target || r.who, x = door('od-nx', NAME[id] + ', ' + P.nameOf(who), () => (r.planet && WAR.includes(id) ? window.Shell.go('#war/targets/' + r.planet) : window.Shell.open(who))), w = el('span', 'fr-words'), nm = K.L(K.up(r.name || (mine.get(who) || {}).name || P.nameOf(who))); nm.classList.add('el');
-          const s = r.height && tip ? (r.height - tip) * per - (Date.now() - ahead.at) / 1000 : null, w2 = face(r.what === 'raid' ? K.places.name(r.planet) || 'Unnamed planet' : DOES[r.what] || low(r.what), 'hint'); w2.classList.add('el'); w.append(nm, w2);
-          x.append(K.pp(P.faceOf(who), 32), w, K.sp(), small(r.what === 'raid' ? ore(num(r.ore)) + ' ore' : r.what === 'sweep' ? K.alpha ? K.alpha((num(r.ualpha) || 0) / 1e6).textContent : '' : id === 'harvest' ? (z => (z && z.at !== null ? 'Step ' + (z.at + 1) + ' of ' + z.of : ''))(Live.pure.run(mine.get(who), r.what)) : s === null ? '' : wait(s), s !== null && s <= 0 ? 'accent' : '')); body.append(x);
+          const s = r.height && tip ? (r.height - tip) * per - (Date.now() - ahead.at) / 1000 : null, turn = id === 'harvest' ? (z => (z && z.at !== null ? ', step ' + (z.at + 1) + ' of ' + z.of : ''))(Live.pure.run(mine.get(who), r.what)) : '', w2 = face(r.what === 'raid' ? K.places.name(r.planet) || 'Unnamed planet' : (DOES[r.what] || low(r.what)) + turn, 'hint'); w2.classList.add('el'); w.append(nm, w2);
+          x.append(K.pp(P.faceOf(who), 32), w, K.sp(), small(r.what === 'raid' ? ore(num(r.ore)) + ' ore' : r.what === 'sweep' ? K.alpha ? K.alpha((num(r.ualpha) || 0) / 1e6).textContent : '' : turn || s === null ? '' : wait(s), s !== null && s <= 0 ? 'accent' : '')); body.append(x);
+        }
+        if (v.on && missed.length) {
+          const h3 = el('div', 'od-out'); h3.append(K.L('SCORE TOO LOW', 'hint')); body.append(h3); P.learn(missed.map(r => r.player), () => { if (ctx.alive()) { sig.side = ''; paintSide(); } });
+          for (const r of missed) { const x = door('od-nx', 'Open ' + (r.name || r.player) + ' in Targets', () => window.Shell.go('#war/targets/' + r.planet)), w = el('span', 'fr-words'), nm = K.L(K.up(r.name || P.nameOf(r.player))); nm.classList.add('el'); w.append(nm, face(ore(num(r.stored_ore)) + ', scores ' + r.score + oddsOf(r.planet), 'hint')); x.append(K.pp(P.faceOf(r.player), 32), w); body.append(x); }
         }
         if (Array.isArray(v.out)) {
           /* No rig is only a fault where the behaviour builds one. */

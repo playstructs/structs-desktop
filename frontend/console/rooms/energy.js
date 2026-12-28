@@ -16,7 +16,7 @@
   const { figure, chunk, scr, panel, door } = P, el = K.el, num = Live.pure.num, isId = E.isId, up = K.up;
   const n0 = v => Number(v).toLocaleString('en-US', { maximumFractionDigits: 0 }), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const face = (text, t, cls) => el('span', (cls || 'fr-s') + (t ? ' sui-text-' + t : ''), text), small = (text, t) => face(text, t);
-  const many = (n, one, more) => n0(n) + ' ' + (n === 1 ? one : more || one + 's'), err = e => String((e && e.message) || e || 'Unavailable'), low = t => { const s = String(t).toLowerCase(); return s ? s[0].toUpperCase() + s.slice(1) : s; };
+  const many = (n, one, more) => n0(n) + ' ' + (n === 1 ? one : more || one + 's'), err = e => String((e && e.message) || e || 'Unavailable'), low = K.low;
   const lap = () => document.documentElement.dataset.frame === 'lap', go = h => () => window.Shell.go(h), at = (x, key) => { x.dataset.at = key; return x; };
   const button = (text, tone, act, cls) => { const b = K.btn(text, tone, act); b.classList.add('fr-btn'); if (cls) b.classList.add(cls); return b; };
   const words = (...kids) => { const w = el('span', 'fr-words'); w.append(...kids.filter(Boolean)); return w; };
@@ -42,6 +42,10 @@
   const safe = s => G.safe(by(grid()), s);
   const all = names => () => { for (const n of names) R.get(n, true); };
   const title = s => up(G.stationTitle(s) || s.id);
+  /* The same, inside a line: a guild's name keeps its capitals. */
+  const called = s => { const t = G.stationTitle(s) || s.id; return t.charAt(0).toUpperCase() + t.slice(1); };
+  /* Where the figure already says it is a station, a guild's entry goes by the guild. */
+  const brief = s => (!s.name && ((s.entry_of || [])[0] || {}).name ? up(s.entry_of[0].name) : title(s));
   const whose = (s, g) => (s.ours ? 'Yours' : s.owner ? G.nameWords(s.owner, s.owner_name) : (g, ''));
 
   /* New contents in a box, with the reader left where they were: how far they had scrolled, and what they stood on. */
@@ -89,7 +93,7 @@
     const others = (g.sources || []).filter(s => s.id !== me && s.kind !== 'substation' && (s.capacity_mw > 0 || s.allocations)).map(s => ({ id: s.id, kind: s.kind === 'guild' ? 'guild' : 'player', name: up(E.grid.sourceName(g, s) || s.id), mw: s.capacity_mw, routes: (g.allocations || []).filter(a => a.source === s.id && a.destination), act: () => window.Shell.open(s.id) }));
     const outs = (g.allocations || []).filter(a => a.source === me).sort((a, b) => (a.falls || 0) - (b.falls || 0)).map(a => ({ id: a.id, a, mw: a.power_mw || 0, st: a.destination ? g.by.get(a.destination) || { id: a.destination } : null, falls: a.falls, act: () => pick(a.id) }));
     /* Too many to draw: the smallest go in one row. */
-    const direct = [...rents, ...others], room = Math.max(1, rowsIn - (direct.length ? 1 : 0)), ins = makers.length > room ? [...makers.slice(0, room - 1), fold(makers.slice(room - 1), 'more', 'MORE SOURCES')] : makers.slice(), free = rowsIn - ins.length;
+    const direct = [...rents, ...others], room = Math.max(1, rowsIn - (direct.length ? 1 : 0)), ins = makers.length > room ? [...makers.slice(0, room - 1), fold(makers.slice(room - 1), 'more', 'MORE')] : makers.slice(), free = rowsIn - ins.length;
     if (direct.length && direct.length <= free) ins.push(...direct.map(d => ({ ...d, straight: true })));
     else if (direct.length) { const guilds = direct.filter(d => d.kind === 'guild').length, rest = direct.length - guilds; ins.push({ ...fold(direct, guilds === direct.length ? 'guild' : 'more', guilds === direct.length ? 'GUILD TREASURIES' : 'OTHERS'), straight: true, routes: direct.flatMap(d => d.routes || (d.to ? [{ destination: d.to, power_mw: d.mw }] : [])), sub: rest && guilds ? many(guilds, 'guild') + ', ' + many(rest, 'other') : 'Straight to their stations', act: () => pick('rest') }); if (ins.length) ins[ins.length - 1].id = 'rest'; }
     const straight = new Map(); for (const i of ins) if (i.straight) for (const r of i.routes || (i.to ? [{ destination: i.to, power_mw: i.mw }] : [])) if (r.destination) straight.set(r.destination, (straight.get(r.destination) || 0) + (num(r.power_mw) || 0));
@@ -143,7 +147,7 @@
         const fell = o.all ? -1 : fallen.indexOf(o.id), dead = gone(fell), yd = Math.round(clamp(mid(rowOut[n]) - tall / 2, 0, h - tall));
         x.globalAlpha = dead ? .4 : 1; band(bus + bw, y, x1, yd, tall, dead ? 'border-subtle' : o.st && o.st.ours ? 'surface-player-highlight' : 'border'); if (!dead) dots(bus + bw, y, x1, yd, tall, n + 3); x.globalAlpha = 1; y += tall + 1;
       });
-      if (f.spare > 0 && !l) { const tall = Math.min(thick(f.spare), Math.max(2, h - y)); x.fillStyle = C('accent-primary'); x.fillRect(bus + bw, y, 14, tall); const ty = Math.round(clamp(y + tall / 2 - 4, 0, h - 10)), text = mw(f.spare) + ' spare', tw = x.measureText(text).width; x.fillStyle = C('surface-player-body'); x.fillRect(bus + bw + 17, ty - 2, tw + 5, 13); x.fillStyle = C('accent-primary'); x.fillText(text, bus + bw + 19, ty); }
+      if (f.spare > 0 && !l) { const tall = Math.min(thick(f.spare), Math.max(2, h - y)); x.fillStyle = C('accent-primary'); x.fillRect(bus + bw, y, 14, tall); const ty = Math.round(clamp(y + tall / 2 - 4, 0, h - 10)), said = mw(f.spare) + ' spare', text = bus + bw + 19 + x.measureText(said).width > x1 - 4 ? mw(f.spare) : said, tw = x.measureText(text).width; x.fillStyle = C('surface-player-body'); x.fillRect(bus + bw + 17, ty - 2, tw + 5, 13); x.fillStyle = C('accent-primary'); x.fillText(text, bus + bw + 19, ty); }
       /* Everyone on each station. */
       const d0 = Rr.offsetLeft + Rr.offsetWidth + 10, dw = w - d0 - 2; if (dw < 24) return;
       const crowd = o => (o.all ? o.all.reduce((a, q) => a + ((q.st && q.st.connections) || 0), 0) : (o.st && o.st.connections) || 0), rowH = rowOut[0] ? rowOut[0].offsetHeight - 8 : 40, most = Math.max(1, ...f.outs.map(crowd)), fits = s => Math.floor(dw / s) * Math.floor(rowH / s), size = [12, 9, 7, 5, 4, 3].find(s => fits(s) >= most) || 3, per = Math.max(1, Math.ceil(most / fits(size)));
@@ -167,7 +171,7 @@
         if (o.all) { const ppl = o.all.reduce((a, q) => a + ((q.st && q.st.connections) || 0), 0); t.append(K.L(n0(o.n) + ' MORE'), K.sp(), small(mw(o.mw + o.direct), 'hint')); b.append(small(many(ppl, 'player'), 'hint')); x.append(t, b); return x; }
         if (!s) { t.append(K.L(o.id), K.sp(), small('Feeds nobody', 'warning')); b.append(small(mw(o.mw), 'hint')); x.append(t, b); return x; }
         const load = loadOf(s), bar = el('span', 'fr-bar'), i = el('b'), full = E.grid.roomFor(s), dead = step >= 0; i.style.width = clamp(load || 0, 0, 100) + '%'; if (load > 97) i.classList.add('fr-red'); else if (!s.ours) i.classList.add('fr-dim'); if (dead) { i.style.width = '100%'; i.classList.add('fr-red'); } bar.append(i);
-        t.append(cut(K.L(title(s))), K.sp(), dead ? small('Goes dark ' + ['1st', '2nd', '3rd'][step] || (step + 1) + 'th', 'destructive') : small(mw(o.mw), 'hint'));
+        t.append(cut(K.L(brief(s))), K.sp(), dead ? small('Goes dark ' + ['1st', '2nd', '3rd'][step] || (step + 1) + 'th', 'destructive') : small(mw(o.mw), 'hint'));
         const n = num(s.connections); b.append(cut(small(n === null ? 'Not read' : many(n, 'player') + (s.dark ? ', ' + n0(s.dark) + ' dark' : ''), s.dark ? 'warning' : 'hint')), K.sp(), small(n && num(s.share_mw) !== null ? mw(s.share_mw) + ' each' : full !== null && !n ? 'Empty' : whose(s), 'hint')); x.append(t, bar, b);
         if (num(s.hungriest_mw)) x.title = title(s) + ' ' + s.id + ', ' + whose(s) + '. The hungriest needs ' + mw(s.hungriest_mw) + (full !== null ? ', room for ' + n0(Math.max(0, full)) + ' more' : '');
         return x;
@@ -194,7 +198,7 @@
       const l = loss(), r = route(), o = data.over.v, m = data.mine.v, g = F0.g, kids = [], q_ = rest();
       if (q_) {
         /* Power that never passes through you: each source, what it brings, and its own page. */
-        const body = el('div', 'jb-body eg-stl'); for (const s of q_.folded.slice().sort((a, b) => b.mw - a.mw)) { const to = (s.routes || (s.to ? [{ destination: s.to }] : [])).map(z => z.destination).filter((z, i, L_) => z && L_.indexOf(z) === i), x = at(door('eg-tr eg-src', s.name + ', ' + mw(s.mw), s.act), 'src' + s.id); x.append(words(cut(K.L(s.name)), cut(small(s.kind === 'rental' && s.ends !== null ? 'Ends in ' + wait(s.ends) : to.length === 1 ? 'To ' + low(title(g.by.get(to[0]) || { id: to[0] })) : to.length ? 'To ' + many(to.length, 'station') : 'Feeds nobody', 'hint'))), K.sp(), small(mw(s.mw))); body.append(x); }
+        const body = el('div', 'jb-body eg-stl'); for (const s of q_.folded.slice().sort((a, b) => b.mw - a.mw)) { const to = (s.routes || (s.to ? [{ destination: s.to }] : [])).map(z => z.destination).filter((z, i, L_) => z && L_.indexOf(z) === i), x = at(door('eg-tr eg-src', s.name + ', ' + mw(s.mw), s.act), 'src' + s.id); x.append(words(cut(K.L(s.name)), cut(small(s.kind === 'rental' && s.ends !== null ? 'Ends in ' + wait(s.ends) : to.length === 1 ? 'To ' + called(g.by.get(to[0]) || { id: to[0] }) : to.length ? 'To ' + many(to.length, 'station') : 'Feeds nobody', 'hint'))), K.sp(), small(mw(s.mw))); body.append(x); }
         return swap(tell, head(q_.name, mw(q_.mw)), body);
       }
       if (r) {
@@ -241,7 +245,7 @@
     const esc = ev => { if (ev.key === 'Escape' && net.sel) { ev.stopPropagation(); ev.preventDefault(); pick(net.sel); } }; root.addEventListener('keydown', esc);
   }
 
-  window.ConsoleEnergy = { R, data, by, safe, grid, all, title, whose, swap, head, missing, pic, n0, clamp, face, small, many, err, low, lap, go, at, button, words, cut, mw, watts, grams, wait, clock, secs, num, facts, foot, after, isId, views: { network } };
+  window.ConsoleEnergy = { R, data, by, safe, grid, all, title, called, brief, whose, swap, head, missing, pic, n0, clamp, face, small, many, err, low, lap, go, at, button, words, cut, mw, watts, grams, wait, clock, secs, num, facts, foot, after, isId, views: { network } };
 
   /* ── The room ─────────────────────────────────────────────────────────────────────────────────────────────── */
   const SUBS = [['network', 'NETWORK'], ['capacity', 'CAPACITY'], ['stations', 'STATIONS'], ['market', 'MARKET']];

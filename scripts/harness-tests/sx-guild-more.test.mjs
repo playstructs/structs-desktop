@@ -40,7 +40,7 @@ await all(
   },
   async () => {
     const w = await at('#guild/run/mine/joining'), t = room(w);
-    check('joining: what you may not change says which right it needs', /NOT YOUR PERMISSION · JOIN RULES/.test(t) && /NOT YOUR PERMISSION · ENTRY STATION/.test(t));
+    check('joining: what you may not change says which right it needs', /YOU LACK THE RIGHT: JOIN RULES/.test(t) && /YOU LACK THE RIGHT: ENTRY STATION/.test(t));
     check('joining: each entry station with its load, how many are on it and what each gets', /OH ENTRY 4-9 · 96% · 3,104 ON · 5W EACH/.test(t));
     check('joining: who stayed, and what the record could not place', /OH ENTRY 4-9 · NOW2241%/.test(t) && /NOT PLACED2/.test(t));
     check('joining: never a rank better than yours', /FLOOR3 · YOURS/.test(t));

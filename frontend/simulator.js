@@ -482,7 +482,7 @@
     field.field.id = 'seed'; field.field.maxLength = 60; field.field.spellcheck = false; field.field.autocomplete = 'off';
     field.field.addEventListener('input', () => { seed = field.field.value; });
     field.field.addEventListener('change', () => { seed = field.field.value; if (settings.preset === 'random') loadLayout(); else changed(); });
-    level.classList.add('sx-nowrap'); time.classList.add('sx-nowrap');
+    level.dataset.chips = 'level'; level.classList.add('sx-nowrap'); time.classList.add('sx-nowrap');
     out.push(K.sec('ROUND',
       K.tight(K.L('OPPONENT', 'hint')), level,
       K.tight(K.L('BLOCK TIME', 'hint'), K.sp(), time),

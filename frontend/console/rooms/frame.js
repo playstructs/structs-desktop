@@ -14,7 +14,7 @@
   const el = K.el, $ = id => document.getElementById(id);
   const KEYS = 'QWERTYUIO', VERBS = 'ASDF';
   const cap = s => String(s || '').replace(/^\w/, c => c.toUpperCase());
-  const low = s => { s = String(s || ''); return s ? s[0].toUpperCase() + s.slice(1).toLowerCase() : ''; };
+  const low = K.low;
   const n0 = n => (n === null || n === undefined ? '—' : Math.round(n).toLocaleString('en-US'));
   /* Two faces, small: `s` is the reading face at 8 px, `l` the caps label. */
   const s = (text, t) => el('span', 'fr-s' + (t ? ' sui-text-' + t : ''), text);

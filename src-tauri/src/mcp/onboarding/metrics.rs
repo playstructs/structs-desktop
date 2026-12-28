@@ -226,10 +226,62 @@ async fn releases(fresh: bool) -> (Option<Vec<Release>>, bool) {
 
 // ── The reads ───────────────────────────────────────────────────────────────
 
+/// The last answer, by whether test accounts were in it.
+static LAST: LazyLock<Mutex<HashMap<bool, (Instant, Value)>>> = LazyLock::new(Default::default);
+static BEHIND: AtomicBool = AtomicBool::new(false);
+/// Newer than this, the last answer is the answer; one given while everyone
+/// was still being read is only so for a moment.
+const LAST_IS_NEW: Duration = Duration::from_secs(5 * 60);
+const LAST_WAS_PART: Duration = Duration::from_secs(10);
+/// Older than this it is read again before anything is shown.
+const LAST_KEPT: Duration = Duration::from_secs(12 * 3_600);
+
+/// What to do with a last answer this old: `None` = read first, else whether
+/// to read again behind it.
+fn last_serves(age: Duration, part: bool) -> Option<bool> {
+    (age < LAST_KEPT).then_some(age >= if part { LAST_WAS_PART } else { LAST_IS_NEW })
+}
+
+/// Lets the next read behind start, however this one ended.
+struct ReadBehind;
+impl Drop for ReadBehind {
+    fn drop(&mut self) {
+        BEHIND.store(false, Ordering::SeqCst);
+    }
+}
+
 /// Everyone who isn't a replicant, and what each server counts for itself.
+/// Every guild's server is asked, and one that is slow or gone holds the whole
+/// answer up, so the last one is given at once and read again behind; it says
+/// so (`read.running`), and the window looks again.
 #[tauri::command]
 pub async fn metrics_people(tests: Option<bool>, fresh: Option<bool>) -> Result<Value, String> {
     let (tests, fresh) = (tests.unwrap_or(false), fresh.unwrap_or(false));
+    let last = LAST.lock().unwrap_or_else(|p| p.into_inner()).get(&tests).map(|(at, v)| (at.elapsed(), v.clone()));
+    if let Some((age, mut v)) = last.filter(|_| !fresh) {
+        if let Some(again) = last_serves(age, v["read"]["running"] == json!(true)) {
+            if again {
+                v["read"]["running"] = json!(true);
+                if !BEHIND.swap(true, Ordering::SeqCst) {
+                    tauri::async_runtime::spawn(async move {
+                        let _done = ReadBehind;
+                        let _ = read_people(tests, false).await;
+                    });
+                }
+            }
+            return Ok(v);
+        }
+    }
+    read_people(tests, fresh).await
+}
+
+async fn read_people(tests: bool, fresh: bool) -> Result<Value, String> {
+    let v = gather_people(tests, fresh).await?;
+    LAST.lock().unwrap_or_else(|p| p.into_inner()).insert(tests, (Instant::now(), v.clone()));
+    Ok(v)
+}
+
+async fn gather_people(tests: bool, fresh: bool) -> Result<Value, String> {
     let (entries, servers, versions, catalogs) = directory(fresh).await?;
     if crawl_due(fresh) {
         spawn_crawl(entries.clone(), servers.clone(), DEFAULT_IDLE_HOURS);
@@ -413,6 +465,15 @@ mod tests {
         assert!(!d.contains_key(&(at - 1)), "the upgrade reset every rig: nobody played");
         assert_eq!(d[&at], bit("mine_step") | bit("refine_step"), "a rig switched on");
         assert!(!d.contains_key(&(at + 1)), "a clock let go with no switch of theirs");
+    }
+
+    #[test]
+    fn the_last_answer_is_given_at_once_and_read_again_when_old() {
+        let min = |n: u64| Duration::from_secs(n * 60);
+        assert_eq!(last_serves(min(1), false), Some(false), "a minute old: as it is");
+        assert_eq!(last_serves(min(6), false), Some(true), "older: given, and read again behind");
+        assert_eq!(last_serves(min(1), true), Some(true), "a part answer is read again soon");
+        assert_eq!(last_serves(min(13 * 60), false), None, "half a day old: read first");
     }
 
     #[test]

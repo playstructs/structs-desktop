@@ -382,7 +382,7 @@
   const permWords = list => String(list).split(' + ').map(p => PERM_WORD[p.trim()] || K.up(p.trim())).join(' + ');
   function leverWords(why) {
     const w = String(why || '').trim(), needs = /^needs (.+)$/i.exec(w), key = /^key lacks (.+)$/i.exec(w);
-    if (needs) return 'NOT YOUR PERMISSION · ' + permWords(needs[1]);
+    if (needs) return 'YOU LACK THE RIGHT: ' + permWords(needs[1]);
     if (key) return 'NOT ON YOUR KEY · ' + permWords(key[1]);
     return K.up(w || 'NOT YOURS');
   }
@@ -968,8 +968,8 @@
         const stake0 = K.sec('STAKE TO JOIN', K.kv('NOW', minimumNode(g.join_minimum)), input('Alpha infused to join', '0', '', v => { stake = v; never = false; }),
           K.row(lever('join_minimum') ? K.link('NEVER', async () => { never = true; if (!await open('join_minimum')) never = false; }) : null, K.sp(), set('join_minimum', 'Stake to join', 'Enter the stake.')),
           K.kv('FROM', 'INFUSIONS'), kvw('MOVED', rid ? 'TO ' + rxName(rid) : '—'));
-        const byInv = K.col(K.L('INVITED · WHO MAY INVITE', 'hint'), ...K.radios('gs-inv', SKIP_PICK, inv, id => { inv = id; }), K.row(K.sp(), set('bypass_invite', 'Who may invite', 'Pick who may invite.')));
-        const byReq = K.col(K.L('ASKED · WHO MAY ADMIT', 'hint'), ...K.radios('gs-req', SKIP_PICK, req, id => { req = id; }), K.row(K.sp(), set('bypass_request', 'Who may admit', 'Pick who may admit.')));
+        const byInv = K.col(K.L('WHO MAY INVITE', 'hint'), ...K.radios('gs-inv', SKIP_PICK, inv, id => { inv = id; }), K.row(K.sp(), set('bypass_invite', 'Who may invite', 'Pick who may invite.')));
+        const byReq = K.col(K.L('WHO MAY ADMIT', 'hint'), ...K.radios('gs-req', SKIP_PICK, req, id => { req = id; }), K.row(K.sp(), set('bypass_request', 'Who may admit', 'Pick who may admit.')));
         const skipSec = K.sec('WHO SKIPS THE STAKE', K.grid(2, byInv, byReq)); skipSec.classList.add('sx-flush');
         /* C: the entry rank is never better than your own (msg_server_guild_update_entry_rank.go); the owner has no floor. */
         const floor = ownsIt(g) || !(g.me && g.me.rank != null) ? 1 : Number(g.me.rank);

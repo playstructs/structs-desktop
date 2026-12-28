@@ -426,8 +426,9 @@ pub(crate) fn perception_usable_now_for_test() -> bool {
     perception_usable_now()
 }
 
+/// For LOOKING only: a copy caught up at launch counts (`perception::catch_up`).
 pub(crate) fn perception_usable_now() -> bool {
-    crate::mcp::perception::trusted()
+    crate::mcp::perception::scannable()
 }
 
 /// Scan-time entity read: `query_entity` shape, snapshot-first. `kind` is

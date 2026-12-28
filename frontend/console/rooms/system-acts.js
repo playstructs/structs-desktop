@@ -186,7 +186,7 @@
     if (cl.helping !== true) return part('ok', ['alone', name ? 'not contributing to ' + name : 'not contributing']);
     if (bus.node_stalled === true) return part('degraded', ['behind', Number.isFinite(Number(bus.node_lag)) && Number(bus.node_lag) > 0 ? Number(bus.node_lag).toLocaleString('en-US') + ' blocks behind' : 'node stalled']);
     if (c.work && c.work.state === 'blocked') return part('degraded', ['behind', String(c.work.blocked_detail || c.work.blocked_by || 'blocked')]);
-    return part('ok', ['in sync', n ? n.toLocaleString('en-US') + ' in the cluster' : name ? 'with ' + name : 'contributing']);
+    return part('ok', ['in sync', n ? n.toLocaleString('en-US') + (n === 1 ? ' helper' : ' helpers') : name ? 'with ' + name : 'contributing']);
   }
   /* D2: Comms as its session stands (matrix_status, the primary's identity): connected, connecting (WAITING), reconnecting,
      an expired session being signed in again, or signed out. No Comms server for the guild: no row from here. */

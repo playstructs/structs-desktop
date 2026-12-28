@@ -13,7 +13,7 @@
   const K = window.Kit, S = window.ConsoleServices, Live = window.ConsoleLive, Paint = window.ConsolePaint, P = window.ConsoleParts;
   const { figure, chunk, scr, panel, door, nameOf, faceOf } = P, el = K.el, num = Live.pure.num;
   const n0 = v => Number(v).toLocaleString('en-US', { maximumFractionDigits: 0 }), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const low = t => { const s = String(t).toLowerCase(); return s ? s[0].toUpperCase() + s.slice(1) : s; };
+  const low = K.low;
   const face = (text, t, cls) => el('span', (cls || 'fr-s') + (t ? ' sui-text-' + t : ''), text), small = (text, t) => face(text, t);
   const many = (n, one, more) => n0(n) + ' ' + (n === 1 ? one : more || one + 's'), up = K.up, hm = t => new Date(t).toTimeString().slice(0, 5), err = e => String((e && e.message) || e || 'Unavailable');
   /* 40 s, 12 min, 4.9 h */
@@ -172,7 +172,7 @@
       const made = el('div', 'jb-made'), cell = (v, t, sub) => { const c = el('span', 'od-fig'); c.append(small(t, 'hint'), figure(el('span', 'fr-n'), v), small(sub, 'hint')); made.append(c); };
       if (y && y.mine && !y.partial && !(lap() && paused())) {
         const ends = kk => { const L = inCol(kk + (kk === 'mine' ? 3 : 6)), D = S0.all.filter(s => s.k === kk && s.n === s.of); return [D.filter(s => s.state === 'done').length, D.filter(s => s.state !== 'stuck' && s.state !== 'miss').length, L]; }, a = ends('refine'), o = ends('mine');
-        cell(n0(y.mine[0] + y.refine[0]), 'Steps done', 'of ' + n0(y.mines + y.refines)); cell(n0(a[0]) + ' g', 'Alpha today', 'of ' + n0(a[1]) + ' g'); cell(n0(o[0]), 'Ore today', 'of ' + n0(o[1]));
+        cell(n0(y.mine[0] + y.refine[0]), 'Steps done', 'of ' + n0(y.mines + y.refines)); cell(n0(a[0]) + ' g', 'Alpha today', 'of ' + n0(a[1]) + ' g'); cell(n0(o[0]) + ' g', 'Ore today', 'of ' + n0(o[1]) + ' g');
       }
       swap(hd, w, K.sp(), ...[word()].filter(Boolean), ...(off() ? [turnOn(paint, ctx)] : paused() ? [resume(paint, 'RESUME')] : !y && Live.state.roster.err ? [again(['ahead', 'tasks'])] : []), made);
       cv.setAttribute('aria-label', big + ', ' + more);
@@ -460,7 +460,7 @@
       if (k !== sig.eng) {
         sig.eng = k; const h = el('div', 'sui-screen-info fr-hd'); h.append(el('span', '', v && v.effective_engine === 'cpu' ? 'CPU' : 'GPU'), K.sp(), el('span', '', idle ? (off() ? 'OFF' : 'PAUSED') : most ? n0(used) + ' OF ' + n0(most) : ''));
         const b = el('div', 'jb-engb'), since = v && num(v.paused_since_ms);
-        b.append(fig(el('span', 'cm-big' + (idle ? ' sui-text-warning' : '')), idle ? '0 MH/s' : speed(rate())), small(off() ? 'Hashing is off' : idle ? 'Paused' + (since ? ' for ' + K.ago(since).toLowerCase() : '') : y && y.todo !== null ? many(y.todo, 'step') + ' left today' : '', idle ? 'warning' : 'hint'));
+        b.append(fig(el('span', 'cm-big' + (idle ? ' sui-text-warning' : '')), idle || !used ? '0 MH/s' : speed(rate())), small(off() ? 'Hashing is off' : idle ? 'Paused' + (since ? ' for ' + K.ago(since).toLowerCase() : '') : !used && rate() ? 'Up to ' + speed(rate()) : y && y.todo !== null ? many(y.todo, 'step') + ' left today' : '', idle ? 'warning' : 'hint'));
         const s = el('div', 'jb-slots'); for (let i = 0; i < Math.min(64, most || 0); i++) s.append(el('i', i < used && !idle ? 'jb-lit' : '')); b.append(s);
         const p = off() ? turnOn(paint, ctx) : idle ? resume(paint, 'RESUME HASHING') : pause(paint);
         if (T.busy || !v) K.disable(p, true); p.classList.add('jb-wide'); const d = door('wr-door', 'Change who goes first', go('#cluster/gpu')); d.append(K.L('WHO GOES FIRST', 'accent')); b.append(p, d); swap(eng, h, b);
@@ -468,7 +468,7 @@
       const o = data.solved.v, L = o && Array.isArray(o.pow_recent) ? o.pow_recent : [], last = data.ahead.v && data.ahead.v.last_hour, n = last ? Object.values(last).reduce((a, q) => a + (num(q && q.n) || 0), 0) : null, k2 = JSON.stringify([!!o, L.slice(0, 30).map(r => r.id), n, data.solved.err, Math.floor(Date.now() / 15000), Live.state.roster.at]);
       if (k2 === sig.solved) return; sig.solved = k2;
       const h = el('div', 'sui-screen-info fr-hd'), body = el('div', 'jb-body'); h.append(el('span', '', 'SOLVED'), K.sp(), el('span', '', n === null ? '' : n0(n) + ' IN AN HOUR'));
-      for (const r of L.slice(0, 30)) { const kd = up(r.task_type || ''), id = r.owner_id, x = line(id, nameOf(id) || planetWord(r.planet_id) || r.object_id, (KIND[kd] || KIND.MINE)[1] + (r.struct_type ? ' ' + r.struct_type : '') + ', took ' + wait((num(r.duration_ms) || 0) / 1000), small(K.ago(r.ts_ms).toLowerCase() + ' ago', 'hint'), () => window.Shell.open(id || r.planet_id || r.object_id)); body.append(x); }
+      for (const r of L.slice(0, 30)) { const kd = up(r.task_type || ''), id = r.owner_id, x = line(id, nameOf(id) || planetWord(r.planet_id) || r.object_id, (KIND[kd] || KIND.MINE)[1] + (r.struct_type ? ' ' + r.struct_type : '') + ', took ' + wait((num(r.duration_ms) || 0) / 1000) + ', ' + K.ago(r.ts_ms).toLowerCase() + ' ago', null, () => window.Shell.open(id || r.planet_id || r.object_id)); body.append(x); }
       P.learn(L.slice(0, 30).map(r => r.owner_id).filter(id => id && !own(id)), () => { if (ctx.alive()) { sig.solved = ''; paintSide(); } });
       if (!L.length) body.append(K.empty(!o ? (data.solved.err ? 'NOT READ' : 'READING') : 'NOTHING YET')); swap(solved, h, body);
     }

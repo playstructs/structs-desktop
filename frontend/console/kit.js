@@ -813,8 +813,9 @@
     else { const w = document.createTreeWalker(root, 4); let n; while ((n = w.nextNode())) texts.push(n); }
     for (const t of texts) {
       const p = t.parentNode;
-      if (!p || p.nodeType !== 1 || !GLYPH_TEST.test(t.nodeValue) || /^(SCRIPT|STYLE|TEXTAREA|INPUT|TITLE|OPTION)$/.test(p.tagName) || p.isContentEditable || !p.closest(PIXEL)) continue;
-      const v = glyphs(t.nodeValue);
+      if (!p || p.nodeType !== 1 || !GLYPH_TEST.test(t.nodeValue) || /^(SCRIPT|STYLE|TEXTAREA|INPUT|TITLE|OPTION)$/.test(p.tagName) || p.isContentEditable) continue;
+      /* (the small face has the accents, but no curly quotes: "Didn’t" read as "Didnt") */
+      const v = p.closest(PIXEL) ? glyphs(t.nodeValue) : p.closest('.fr-s') ? t.nodeValue.replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"') : t.nodeValue;
       if (v !== t.nodeValue) t.nodeValue = v;
     }
   }
@@ -822,6 +823,12 @@
      names and ids are never cut or wrapped). Its text nodes are split so the id sits in a span that does not wrap. */
   /* An id, or any hyphenated word (LORRAINE-HAMILTON, VANTA-017): one word that never breaks at its hyphen. */
   const AN_ID = /(?:^|[^\w-])((?:10|11|[0-59])-\d{1,9}|[A-Za-z0-9\u00c0-\u024f]+(?:-[A-Za-z0-9\u00c0-\u024f]+)+(?:['\u2019][Ss](?![\w]))?)(?![\w-])/g;
+  /* Words as a sentence: a capital, then small letters. In words that are not all capitals a figure's unit or coin keeps
+     its own ("It costs 1 BRINE"). */
+  function low(text) {
+    const s = String(text == null ? '' : text), t = s ? s[0].toUpperCase() + s.slice(1).toLowerCase() : '';
+    return /[a-z]{2}/.test(s) ? t.replace(/\d ?[a-z]{2,12}(?![a-z])/g, (m, i) => { const was = s.slice(i, i + m.length); return /^\d ?[A-Z]+$/.test(was) ? was : m; }) : t;
+  }
   function keepIds(root) {
     if (!root || (root.nodeType !== 1 && root.nodeType !== 3)) return;
     const texts = [];
@@ -1178,7 +1185,7 @@
     return c;
   }
 
-  window.Kit = { el, rowDoor, opt, tick, trail, objTabs, objHead, objActs, lv, lvs, agoWords, wide, nm, idWord, sentence, lineWords, add, name, heading, more, health, wattsPair, keepMarks, structName, raidEnd, raidTone, alphaText, grams, alphaWord, gramsWord, gramsIn, fold, P, L, T, D, U, LN, sp, B, ic, sic, btn, disable, chip, chips, link, back, row, tight, flow, whole, col, stack, bx, bxrow, grid, cols3, sec, kv, stat, bar, bat, charge, pp, ibox, door, planetDoor, personDoors, place, placeText, places, dot,
+  window.Kit = { el, low, rowDoor, opt, tick, trail, objTabs, objHead, objActs, lv, lvs, agoWords, wide, nm, idWord, sentence, lineWords, add, name, heading, more, health, wattsPair, keepMarks, structName, raidEnd, raidTone, alphaText, grams, alphaWord, gramsWord, gramsIn, fold, P, L, T, D, U, LN, sp, B, ic, sic, btn, disable, chip, chips, link, back, row, tight, flow, whole, col, stack, bx, bxrow, grid, cols3, sec, kv, stat, bar, bat, charge, pp, ibox, door, planetDoor, personDoors, place, placeText, places, dot,
     table, chk, radios, input, entry, field, step, card, alert, stepline, bars, loading, empty, failed, num, watts, ago, span, alpha, clock, up, range, put };
 
   /* ── A2: a recorded series as a line ──────────────────────────────────────────────────────────────────────────

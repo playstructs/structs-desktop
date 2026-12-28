@@ -15,24 +15,35 @@
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::{Arc, LazyLock, Mutex};
 
 /// `<config_dir>/structs-app/cache/<name>.json`.
 pub fn cache_path(name: &str) -> Option<PathBuf> {
     dirs::config_dir().map(|d| d.join("structs-app").join("cache").join(format!("{name}.json")))
 }
 
+static WRITING: LazyLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = LazyLock::new(Default::default);
+
 /// Write a cache whole. Compact JSON (these can run to tens of megabytes),
 /// parent created, write-then-rename. Errors are swallowed: persistence is
 /// best-effort and the in-memory copy is authoritative.
 pub fn save<T: Serialize>(name: &str, value: &T) {
     let Some(path) = cache_path(name) else { return };
-    let Ok(body) = serde_json::to_vec(value) else { return };
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
+    // One writer per cache at a time: they share the temporary file.
+    let turn = WRITING.lock().unwrap_or_else(|p| p.into_inner()).entry(name.to_string()).or_default().clone();
+    let _turn = turn.lock().unwrap_or_else(|p| p.into_inner());
     let tmp = path.with_extension("json.tmp");
-    if std::fs::write(&tmp, &body).is_ok() {
+    // Written as it is serialised: the galaxy snapshot is 150 MB of JSON.
+    let written = std::fs::File::create(&tmp).ok().is_some_and(|f| {
+        let mut out = std::io::BufWriter::with_capacity(1 << 20, f);
+        serde_json::to_writer(&mut out, value).is_ok() && std::io::Write::flush(&mut out).is_ok()
+    });
+    if written {
         let _ = std::fs::rename(&tmp, &path);
     }
 }

@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const K = window.Kit, S = window.ConsoleServices, Paint = window.ConsolePaint, E = window.EnergyActs, EM = window.EnergyMath, RM = window.ReactorMath, G = window.ConsoleGrid, X = window.ConsoleEnergy, Pg = window.ConsolePage, T = E.grid;
-  const { by, title, whose, n0, clamp, small, many, low, at, button, words, mw, grams, wait, num, isId } = X, { soft, known } = E, el = K.el, up = K.up;
+  const { by, title, called, whose, n0, clamp, small, many, low, at, button, words, mw, grams, wait, num, isId } = X, { soft, known } = E, el = K.el, up = K.up;
   const pct = f => (f === null || f === undefined ? '—' : (f * 100).toFixed(1).replace(/\.0$/, '') + '%');
   const open = (id, act) => () => window.Shell.open(id, act);
   /* Alpha in grams, any other coin in its own name. */
@@ -160,7 +160,7 @@
         body: [pic(canvas(ctx, wait(left) + ' left', (x, w, h) => { const C = Paint.colour, y = Math.round(h / 2) - 14, k = clamp((len - a.blocks_remaining) / Math.max(1, len), 0, 1); x.fillStyle = C('border-subtle'); x.fillRect(0, y, w, 28); x.fillStyle = C(soon ? 'text-warning' : 'accent-primary'); x.fillRect(Math.round(w * k), y, w - Math.round(w * k), 28); x.font = '8px DirectiveZero'; x.textBaseline = 'top'; x.fillStyle = C('text-hint'); x.fillText('Began ' + wait((len - a.blocks_remaining) * secs) + ' ago', 0, y + 34); x.textAlign = 'right'; x.fillText('Ends ' + X.clock(left), w, y + 34); x.textAlign = 'left'; x.fillStyle = C('text-body'); x.fillText('Now', clamp(Math.round(w * k) - 8, 0, w - 24), y - 14); }), 120), cols(
           facts('WHEN IT ENDS', [[joined ? 'You lose' : 'Each there loses', each === null || !inn ? '—' : mw(each), each ? 'warning' : ''], ['Players it lights there', n ? n0(n) : '—'], ['You have to spare', mw(e.headroom_mw)]]),
           facts('ITS TERMS', [['A block', known(a.per_block) ? coin(a.per_block, null, a.denom_label) : '—'], ['Runs for', wait(len * secs)], ['Longest it may run', t ? wait(t.duration_max * secs) : '—']]),
-          facts('WHERE IT LANDS', [['Station', land ? low(title(land)) : al ? 'Nowhere' : '—', land ? '' : 'warning'], ['Each gets there', land ? mw(land.share_mw) : '—'], ['Dark there', land ? n0(land.dark || 0) : '—', land && land.dark ? 'destructive' : '']]))],
+          facts('WHERE IT LANDS', [['Station', land ? called(land) : al ? 'Nowhere' : '—', land ? '' : 'warning'], ['Each gets there', land ? mw(land.share_mw) : '—'], ['Dark there', land ? n0(land.dark || 0) : '—', land && land.dark ? 'destructive' : '']]))],
       };
     });
   }

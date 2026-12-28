@@ -288,7 +288,6 @@ pub fn page_walk_continues(first_len: usize, this_len: usize) -> bool {
 /// Either way the row before it is tried instead. A walk that runs out of rows
 /// to try is an error, never a short list.
 pub(crate) struct KeysetWalk {
-    rows: Vec<Value>,
     seen: std::collections::HashSet<String>,
     first_len: Option<usize>,
     /// Rows to continue from, best first.
@@ -301,7 +300,7 @@ const KEYSET_BACK: [usize; 6] = [1, 2, 4, 8, 16, 32];
 
 impl KeysetWalk {
     pub(crate) fn new() -> Self {
-        Self { rows: Vec::new(), seen: Default::default(), first_len: None, tail: Vec::new(), tried: 0 }
+        Self { seen: Default::default(), first_len: None, tail: Vec::new(), tried: 0 }
     }
 
     /// The row to continue after; `None` for the first page.
@@ -309,33 +308,28 @@ impl KeysetWalk {
         self.tail.get(self.tried).map(String::as_str)
     }
 
-    pub(crate) fn into_rows(self) -> Vec<Value> {
-        self.rows
-    }
-
     fn another(&mut self, why: &str) -> Result<bool, String> {
         self.tried += 1;
         if self.tried < self.tail.len() {
             Ok(false)
         } else {
-            Err(format!("cannot continue after {} rows: {why}", self.rows.len()))
+            Err(format!("cannot continue after {} rows: {why}", self.seen.len()))
         }
     }
 
-    /// Fold one answer in. `Ok(true)` = the list has ended.
-    pub(crate) fn take(&mut self, items: Vec<Value>) -> Result<bool, String> {
+    /// Fold one answer in: the rows not held yet go to `each`, the walk keeps
+    /// only their ids. `Ok(true)` = the list has ended.
+    pub(crate) fn take(&mut self, items: Vec<Value>, each: &mut impl FnMut(Vec<Value>)) -> Result<bool, String> {
         let n = items.len();
         let mut ids = Vec::with_capacity(n);
         for r in &items {
             let id = r.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).ok_or("a row without an id")?;
             ids.push(id.to_string());
         }
-        let mut fresh = 0;
-        for (id, row) in ids.iter().zip(items) {
-            if self.seen.insert(id.clone()) {
-                self.rows.push(row);
-                fresh += 1;
-            }
+        let new: Vec<Value> = ids.iter().zip(items).filter(|(id, _)| self.seen.insert((*id).clone())).map(|(_, row)| row).collect();
+        let fresh = new.len();
+        if fresh > 0 {
+            each(new);
         }
         let Some(first) = self.first_len else {
             self.first_len = Some(n);
@@ -940,13 +934,13 @@ impl GuildApiClient {
     /// source for the perception snapshot (`perception::guild_pages`).
     pub async fn list_page_with_meta(&self, path: &str, limit: usize) -> Result<(Vec<Value>, Option<u64>, bool), String> {
         let sep = if path.contains('?') { '&' } else { '?' };
-        let env = self.get_envelope(&format!("{path}{sep}limit={limit}")).await?;
+        let mut env = self.get_envelope(&format!("{path}{sep}limit={limit}")).await?;
         let height = env
             .get("meta")
             .and_then(|m| m.get("height"))
             .and_then(|h| h.as_u64().or_else(|| h.as_str().and_then(|s| s.parse().ok())));
-        let items = match env.get("data") {
-            Some(Value::Array(a)) => a.clone(),
+        let items = match env.get_mut("data").map(Value::take) {
+            Some(Value::Array(a)) => a,
             Some(Value::Null) | None => vec![],
             Some(other) => return Err(format!("expected a list, got {other}")),
         };
@@ -966,6 +960,13 @@ impl GuildApiClient {
     /// planets it had never seen (32 chain rejections in an hour).
     pub async fn walk_list(&self, path_base: &str, limit: usize, max_pages: u32) -> Result<(Vec<Value>, Option<u64>, bool), String> {
         let mut rows = Vec::new();
+        let (height, complete) = self.walk_list_each(path_base, limit, max_pages, &mut |page| rows.extend(page)).await?;
+        Ok((rows, height, complete))
+    }
+
+    /// `walk_list`, a page at a time: `each` takes the rows as they come, so a
+    /// store of millions is never held whole as JSON.
+    pub async fn walk_list_each(&self, path_base: &str, limit: usize, max_pages: u32, each: &mut (impl FnMut(Vec<Value>) + Send)) -> Result<(Option<u64>, bool), String> {
         let mut height: Option<u64> = None;
         let mut page_size: Option<usize> = None;
         let mut page = 1u32;
@@ -978,22 +979,23 @@ impl GuildApiClient {
                 height = Some(height.map_or(h, |x| x.max(h)));
             }
             let n = items.len();
-            rows.extend(items);
+            each(items);
             let first = *page_size.get_or_insert(n);
             if !page_walk_continues(first, n) {
-                return Ok((rows, height, true));
+                return Ok((height, true));
             }
             if page >= max_pages {
-                return Ok((rows, height, false));
+                return Ok((height, false));
             }
             page += 1;
         }
     }
 
-    /// `walk_list` by row instead of by page number (see [`KeysetWalk`]).
+    /// `walk_list_each` by row instead of by page number (see [`KeysetWalk`]).
     /// Only for lists ordered by `(updated_at, id)`; an error means "walk it
-    /// by page", never "the list is short".
-    pub async fn walk_list_keyset(&self, path_base: &str, limit: usize, max_pages: u32) -> Result<(Vec<Value>, Option<u64>), String> {
+    /// by page" from the start, never "the list is short": what `each` was
+    /// given before it is to be thrown away.
+    pub async fn walk_list_keyset(&self, path_base: &str, limit: usize, max_pages: u32, each: &mut (impl FnMut(Vec<Value>) + Send)) -> Result<Option<u64>, String> {
         let mut walk = KeysetWalk::new();
         let mut height: Option<u64> = None;
         for _ in 0..max_pages {
@@ -1014,8 +1016,8 @@ impl GuildApiClient {
                 }
             };
             height = height.max(h);
-            if walk.take(items).map_err(|e| format!("{path_base}: {e}"))? {
-                return Ok((walk.into_rows(), height));
+            if walk.take(items, each).map_err(|e| format!("{path_base}: {e}"))? {
+                return Ok(height);
             }
         }
         Err(format!("{path_base}: not finished after {max_pages} pages"))
@@ -2065,12 +2067,12 @@ mod tests {
     }
 
     fn walk(mut list: Vec<String>, size: usize, mut meanwhile: impl FnMut(usize, &mut Vec<String>, Option<&str>)) -> Result<Vec<String>, String> {
-        let mut w = KeysetWalk::new();
+        let (mut w, mut rows) = (KeysetWalk::new(), Vec::new());
         for step in 0..60 {
             let at = w.cursor().map(String::from);
             meanwhile(step, &mut list, at.as_deref());
-            if w.take(after(&list, at.as_deref(), size))? {
-                return Ok(w.into_rows().iter().map(|r| r["id"].as_str().unwrap().to_string()).collect());
+            if w.take(after(&list, at.as_deref(), size), &mut |new| rows.extend(new))? {
+                return Ok(rows.iter().map(|r| r["id"].as_str().unwrap().to_string()).collect());
             }
         }
         panic!("the walk does not end")
@@ -2109,12 +2111,12 @@ mod tests {
         // A server that ignores `after_id` answers page 1 for ever.
         let mut w = KeysetWalk::new();
         let page = || after(&ids(1_000), None, 100);
-        assert!(!w.take(page()).unwrap());
-        assert!((0..10).any(|_| w.take(page()).is_err()));
+        assert!(!w.take(page(), &mut |_| ()).unwrap());
+        assert!((0..10).any(|_| w.take(page(), &mut |_| ()).is_err()));
         // Every stand-in gone too.
         assert!(walk(ids(1_000), 100, |step, list, _| if step == 4 { list.drain(300..400); }).is_err());
         // A row we could not continue from.
-        assert!(KeysetWalk::new().take(vec![serde_json::json!({ "val": "1" })]).is_err());
+        assert!(KeysetWalk::new().take(vec![serde_json::json!({ "val": "1" })], &mut |_| ()).is_err());
     }
 
     #[test]

@@ -2266,13 +2266,16 @@ pub async fn mcp_config_bundle() -> Result<Value, String> {
     }))
 }
 
-/// Counts are the native mandate gate's landed-transaction counters, not activity rollups.
+/// `used` is what the limit counts: the mandate gate's own landed transactions.
+/// `signed` is everything the Order signed this hour, the proofs it finished
+/// included, as Signed and Health count it.
 fn order_limits() -> Value {
     let mandates = crate::mcp::orders::mandates();
     let usage = crate::mcp::mandate::usage(crate::hasher::types::now_millis());
+    let signed = crate::mcp::order_book::used_per_order();
     Value::Array(crate::mcp::order_book::ORDERS.iter().filter_map(|order| {
         let key = order.mandate_key?;
-        Some(json!({"id": order.id, "limit": mandates.get(key).and_then(|m| m.max_tx_per_hour), "used": usage.get(key).copied().unwrap_or(0)}))
+        Some(json!({"id": order.id, "limit": mandates.get(key).and_then(|m| m.max_tx_per_hour), "used": usage.get(key).copied().unwrap_or(0), "signed": signed.get(order.id).copied().unwrap_or(0)}))
     }).collect())
 }
 

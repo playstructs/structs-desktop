@@ -342,7 +342,7 @@
       /* Two lines of names; one that would stand on another is left to its mark and the count at the right. */
       const spans = [[], []]; let left = 0;
       for (const e of d.dates.slice().sort((a, b) => (b.what === 'day') - (a.what === 'day') || a.at - b.at)) {
-        const text = e.what === 'day' ? 'Day ends ' + hm(y.ends) : (WHAT[e.what] || 'Ends') + (e.name ? ', ' + (e.what === 'build' && e.count > 1 ? n0(e.count) + ' ' : '') + e.name : '') + (e.short ? ', short' : ''), wide = text.length * 5.4 + 12, x0 = Math.min(hx(e.at, w) + 5, w - wide), lane = spans.findIndex(L => L.every(q => x0 > q[1] || x0 + wide < q[0]));
+        const text = e.what === 'day' ? 'Day ends ' + hm(y.ends) : (WHAT[e.what] || 'Ends') + (e.name ? ', ' + (e.what === 'build' && e.count > 1 ? n0(e.count) + ' ' : '') + e.name : '') + (e.short ? ', short' : ''), wide = text.length * 5.4 + 12, at_ = hx(e.at, w), x0 = at_ + 5 + wide > w ? at_ - wide + 4 : at_ + 5, lane = spans.findIndex(L => L.every(q => x0 > q[1] || x0 + wide < q[0]));
         if (lane < 0) { left++; continue; }
         spans[lane].push([x0, x0 + wide]); e.lane = lane;
         const n = door('cm-date', text + ' in ' + K.span(e.at), go(e.what === 'day' ? '#cluster/proofs' : '#energy/capacity')); n.style.left = x0 + 'px'; n.style.top = lane * 13 + 'px'; n.append(face(text, e.what === 'day' ? '' : e.short ? 'destructive' : e.what === 'build' ? 'primary' : 'warning')); out.push(n);

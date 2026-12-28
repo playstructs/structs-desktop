@@ -1099,7 +1099,7 @@ fn order_rollup(window_ms: f64) -> Option<Vec<Value>> {
 }
 
 /// Signed attempts (refused included) in the last hour, per Order.
-fn used_per_order() -> HashMap<&'static str, u64> {
+pub(crate) fn used_per_order() -> HashMap<&'static str, u64> {
     let mut out: HashMap<&'static str, u64> = HashMap::new();
     let Some(rows) = order_rollup(3_600_000.0) else { return out };
     for row in rows {

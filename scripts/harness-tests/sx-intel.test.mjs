@@ -16,14 +16,14 @@ let w = await open('#lab');
 let d = w.document;
 check('the room is Intel with its two tabs (an object\'s page is no tab: it opens over the room in front)', d.querySelector('#workspace h1').textContent === 'Intel' && labels(w, '.sui-screen-nav-item').join(' ') === 'STATS HISTORY');
 check('overview reads the snapshot once', calls(w, 'mcp_game_stats_snapshot').length === 1);
-check('overview shows the galaxy readings', /ACTS PER BLOCK12NOW/.test(text(w)) && /ACTIVE TODAY456PLAYERS/.test(text(w)) && /ACTIVE THIS HOUR61PLAYERS/.test(text(w)) && /RAIDS7LIVE/.test(text(w)) && /STRUCTS DESTROYED TODAY1,912/.test(text(w)), text(w));
+check('overview shows the galaxy readings', /ACTS PER BLOCK9\.2LAST 10 BLOCKS/.test(text(w)) && /ACTIVE TODAY456PLAYERS/.test(text(w)) && /ACTIVE THIS HOUR61PLAYERS/.test(text(w)) && /RAIDS7LIVE/.test(text(w)) && /STRUCTS DESTROYED TODAY1,912/.test(text(w)), text(w));
 check('power is drawn in watts from milliwatts', /POWER DRAWN33\.0KW/.test(text(w)), text(w));
 check('a contest chip shows while a contest runs', /BESTBLITZ/.test(text(w)));
-check('the overview fills the room: nine charts, the week ones from the snapshot', d.querySelectorAll('#workspace .sx-sec').length === 9 && /ACTIVE TODAY456PLAYERS/.test(text(w)) && /STORED ORE · 7 DAYS87\.94kgAT RISK/.test(text(w)) && /COMBAT \/ BLOCK3NOW/.test(text(w)), text(w));
+check('the overview fills the room: nine charts, the week ones from the snapshot', d.querySelectorAll('#workspace .sx-sec').length === 9 && /ACTIVE TODAY456PLAYERS/.test(text(w)) && /STORED ORE · 7 DAYS87\.94kgAT RISK/.test(text(w)) && /COMBAT \/ BLOCK1\.7LAST 10 BLOCKS/.test(text(w)), text(w));
 check('a fresh reading says when, quietly, the one way time is written', /READ \d+ S AGO/.test(text(w)), text(w));
 w.__EMIT__('game-stats-update', { tier: 'block', height: 2612441, point: Object.assign({}, w.__FIX__.mcp_game_stats_snapshot.series[0], { height: 2612441, chain_tx: 31 }) });
 await settle(w, 1200);
-check('a new block moves the reading without a re-read', /ACTS PER BLOCK31NOW/.test(text(w)) && /BLOCK 2,612,441/.test(text(w)) && calls(w, 'mcp_game_stats_snapshot').length === 1, text(w));
+check('a new block moves the reading without a re-read', /ACTS PER BLOCK12LAST 10 BLOCKS/.test(text(w)) && /BLOCK 2,612,441/.test(text(w)) && calls(w, 'mcp_game_stats_snapshot').length === 1, text(w));
 {
   const old = Date.now() - 6 * 3600e3, stale = await open('#lab/stats', { mcp_game_stats_snapshot: Object.assign({}, w.__FIX__.mcp_game_stats_snapshot, { fast_updated_ms: old, heavy_updated_ms: old, slow_updated_ms: old }) });
   const tag = [...stale.document.querySelectorAll('#workspace .sui-text-label')].find(x => /^READ /.test(x.textContent));
@@ -46,7 +46,7 @@ check('a new block moves the reading without a re-read', /ACTS PER BLOCK31NOW/.t
 }
 await go(w, '#lab/stats/galaxy');
 check('galaxy counts', /PLAYERS5,078/.test(text(w)) && /GUILDS41/.test(text(w)) && /FLEETS3,790212 AWAY/.test(text(w)) && /DESTROYED1,912STRUCTS · TODAY/.test(text(w)), text(w));
-check('ours against the chain', /OURS \/ BLOCK325%/.test(text(w)), text(w));
+check('ours against the chain', /OURS \/ BLOCK3\.942%/.test(text(w)), text(w));
 await go(w, '#lab/stats/economy');
 check('economy readings: a short number with its unit on the line under it', /ORE IN GROUND1\.20MgTO MINE/.test(text(w)) && /STORED ORE88kgAT RISK/.test(text(w)) && /ALPHA IN REACTORS4\.10MgGALAXY/.test(text(w)) && /GRID41\.0KW · DRAWN 33\.0KW/.test(text(w)), text(w));
 {

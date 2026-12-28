@@ -389,8 +389,26 @@ async fn prove(app: &tauri::AppHandle, registry: &Arc<TaskRegistry>, client: &Co
     Ok(true)
 }
 
+/// Is there still ore for `pick`'s step? Asked only until the first full read
+/// of a run: the copy the loops scan before it can still show ore that was
+/// seized or used up while the app was closed.
+async fn ore_is_there(client: &CosmosClient, pick: &Pick, pid: &PlayerId) -> Result<bool, String> {
+    if crate::mcp::perception::trusted() {
+        return Ok(true);
+    }
+    let player = crate::mcp::verify::player_view_live(client, pid).await?;
+    Ok(match (pick.kind, &player.planet_id) {
+        (TaskType::Refine, _) => player.stored_ore > 0.0,
+        (_, Some(planet)) => crate::mcp::verify::planet_ore_live(client, planet).await? > 0.0,
+        (_, None) => false,
+    })
+}
+
 /// Switch `pick`'s rig on for today's step, then start on it.
 async fn switch_on(app: &tauri::AppHandle, registry: &Arc<TaskRegistry>, client: &CosmosClient, pick: &Pick, pid: &PlayerId, index: u32) -> Result<bool, String> {
+    if !ore_is_there(client, pick, pid).await? {
+        return Ok(false);
+    }
     let signed = crate::mcp::tx_retry::sign_with_retry(
         app,
         index,
@@ -667,7 +685,7 @@ async fn scan(app_handle: &tauri::AppHandle, cfg: &AutoHarvestConfig, run: &Arc<
         production::save();
         crate::mcp::telemetry::tlog("auto_harvest", crate::mcp::telemetry::Sev::Info, format!("started {started} daily step(s)"));
         crate::mcp::feed::report(
-            crate::mcp::feed::FeedLine::order("Harvest", format!("started {started} mine/refine task(s)"))
+            crate::mcp::feed::FeedLine::order("Harvest", format!("started {started} step(s)"))
                 .about(crate::mcp::feed::Ref::system("hashing", "Hashing"))
                 .sev(crate::mcp::feed::Severity::Info),
         );

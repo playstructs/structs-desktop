@@ -800,6 +800,8 @@ select.gd-switch.gd-name { text-transform: none; }
 .en-st { display: inline-flex; flex-wrap: wrap; align-items: center; column-gap: var(--spacing-sm); min-width: 0; }
 .t td > .en-st, .t th > .en-st { white-space: normal; }
 .t td:has(> .en-st), .t th:has(> .en-st) { white-space: normal; height: auto; }
+/* A picker lies on the panel it is in; SUI's own ground for it is a purple nothing else here has. */
+#sx-root select, .sx-ticket select { background-color: var(--surface-player-body); }
 select.en-pick { align-self: stretch; width: calc(100% - 4px); min-width: 0; cursor: pointer; text-overflow: ellipsis; }
 .ln.en-amount { align-items: flex-end; gap: var(--spacing-md); }
 .en-amount > label { flex: 1 1 0; min-width: 0; }
