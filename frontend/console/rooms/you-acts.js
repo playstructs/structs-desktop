@@ -174,6 +174,9 @@
     const myKey = dev && !dev.unread && Array.isArray(dev.addresses) ? dev.addresses.find(a => a.this_install) : null;
     const deviceSends = myKey ? (Number(myKey.permissions) & 16) === 16 : null;
     const whoOf = hit => (outside(hit) ? OUTSIDE : named(hit.id, hit.name, yours(hit.id)));
+    /* A player found by one of their own addresses can be paid at that address instead of in their vault. */
+    const exact = hit => !!hit && !!hit.to_exact && hit.to === hit.to_exact;
+    const shortAddress = a => (String(a || '').length > 20 ? a.slice(0, 12) + '…' + a.slice(-6) : String(a || ''));
     const shortOf = hit => (outside(hit) ? 'OUT OF THE GAME' : K.up(hit.name || hit.id || '—'));
     /* A label's children without the label's own face (a button already has one). */
     const bare = node => { node.className = node.classList.contains('sx-alpha') ? 'sx-alpha' : ''; return node; };
@@ -195,11 +198,12 @@
         left != null ? K.kv('AFTER', short(left.toString(), a, left < 0n ? 'destructive' : 'primary')) : null,
         from.kind === 'you' && deviceSends === false ? under(K.kv('THIS DEVICE', "CAN'T SEND · USE ANOTHER", 'warning')) : null);
       K.put(go, 'SEND');
-      if (a && rows.length) { const one = K.el('span'); one.append('SEND ', bare(amount(total.toString(), a)), rows.length > 1 ? ' TO ' + rows.length : outside(rows[0].hit) ? ' OUT OF THE GAME' : ' TO ' + shortOf(rows[0].hit)); K.put(go, one); }
+      if (a && rows.length) { const one = K.el('span'); one.append('SEND ', bare(amount(total.toString(), a)), rows.length > 1 ? ' TO ' + rows.length : outside(rows[0].hit) ? ' OUT OF THE GAME' : exact(rows[0].hit) ? ' TO THIS ADDRESS' : ' TO ' + shortOf(rows[0].hit)); K.put(go, one); }
       const pending = to && base == null;
       if (!a || !rows.length || pending || left < 0n) { if (left != null && left < 0n) status.replaceChildren(K.alert('MORE THAN IS HELD')); return; }
       if (from.kind === 'you' && deviceSends === false) return void status.replaceChildren(K.alert("THIS DEVICE CAN'T SEND · USE ANOTHER", 'warning'));
-      const row = rows.map(r => ({ player: r.hit.to, amount: Number(r.base) }));
+      if (from.kind === 'treasury' && rows.some(r => exact(r.hit))) return void status.replaceChildren(K.alert("A TREASURY PAYS A PLAYER'S VAULT", 'warning'));
+      const row = rows.map(r => ({ player: r.hit.to, ...(exact(r.hit) ? { owner: r.hit.id } : {}), amount: Number(r.base) }));
       const mk = from.kind === 'treasury' ? { act: 'guild_send', args: { guild: from.id, denom: a.denom, to: row } } : { act: 'send', args: { from: from.id, denom: a.denom, to: row } };
       status.replaceChildren(K.loading('CHECKING'));
       timer = setTimeout(async () => {
@@ -222,9 +226,9 @@
          showed (SEND 75g TO 3), not a bare SEND. R4 #44: to an address outside the game the one fact that matters is
          that it comes back only if they send it, said in the warning colour. */
       sign(ctx, {
-        title: String((p.plan && p.plan.label) || 'Send').replace(/\bstructs1[0-9a-z]{8,}\b/gi, 'outside the game'), verb: K.up(go.textContent.replace(/\s+/g, ' ').trim()) || 'SEND', tone: rival ? 'destructive' : null,
-        rows: [...(one ? [['TO', whoOf(one), 'primary'], one.guild_name ? ['GUILD', anyName(one.guild_name)] : null, st ? ['STANCE', st[0], st[0] === 'RIVAL' ? 'destructive' : ''] : null]
-          : mk.rows.map(r => { const s = stanceOf(r.hit); return [whoOf(r.hit) + (s && s[0] === 'RIVAL' ? ' · RIVAL' : ''), amount(r.base.toString(), a, s && s[0] === 'RIVAL' ? 'destructive' : 'primary')]; })),
+        title: String((p.plan && p.plan.label) || 'Send').replace(/ at structs1\S+/gi, '').replace(/\bstructs1[0-9a-z]{8,}\b/gi, 'outside the game'), verb: K.up(go.textContent.replace(/\s+/g, ' ').trim()) || 'SEND', tone: rival ? 'destructive' : null,
+        rows: [...(one ? [['TO', whoOf(one), 'primary'], exact(one) ? ['ADDRESS', K.T(shortAddress(one.address), 'primary')] : null, one.guild_name ? ['GUILD', anyName(one.guild_name)] : null, st ? ['STANCE', st[0], st[0] === 'RIVAL' ? 'destructive' : ''] : null]
+          : mk.rows.map(r => { const s = stanceOf(r.hit); return [whoOf(r.hit) + (exact(r.hit) ? ' · ' + shortAddress(r.hit.address) : '') + (s && s[0] === 'RIVAL' ? ' · RIVAL' : ''), amount(r.base.toString(), a, s && s[0] === 'RIVAL' ? 'destructive' : 'primary')]; })),
           ['FROM', from.label], [one ? 'AMOUNT' : 'TOTAL', amount(mk.total.toString(), a, 'primary')], ['LEAVES', amount(left.toString(), a)], away ? ['BACK', 'ONLY IF THEY SEND IT', 'warning'] : null,
           ['SIGNS', String(p.signs_words || '—').replace(/^send 1 · /i, '')], from.kind === 'you' ? null : ['SIGNS AS', (p.signs_as && p.signs_as.words) || from.label], ['CANNOT BE UNDONE', '', 'warning']].filter(Boolean),
         sign: async () => { const r = await S.sendTransfer({ act: mk.act, args: mk.args, preview: p, operator: me }, ctx.alive); if (!r || r.ok !== true) throw Error((r && r.refusal && r.refusal.words) || 'Not confirmed.'); return { message: (r.result && r.result.words) || 'SENT' }; },
@@ -282,7 +286,7 @@
       const a = asset();
       if (!list.length) return void listBox.replaceChildren();
       K.put(listBox, ...list.map((r, i) => {
-        const s = stanceOf(r.hit), line = K.tight(K.L(whoOf(r.hit), s && s[0] === 'RIVAL' ? 'destructive' : ''), s ? K.B(s[0], s[1]) : null, K.sp(), a ? amount(r.base.toString(), a) : K.L(r.text),
+        const s = stanceOf(r.hit), line = K.tight(K.L(whoOf(r.hit) + (exact(r.hit) ? ' · ' + shortAddress(r.hit.address) : ''), s && s[0] === 'RIVAL' ? 'destructive' : ''), s ? K.B(s[0], s[1]) : null, K.sp(), a ? amount(r.base.toString(), a) : K.L(r.text),
           K.name(K.link('TAKE OFF', () => { list.splice(i, 1); paintAssets(); }, 'hint'), 'Take ' + whoOf(r.hit) + ' off'));
         line.dataset.recipient = r.hit.id || 'address';
         return line;
@@ -302,10 +306,14 @@
         paintAssets();
       });
       const copy = K.link('COPY', async () => { try { await navigator.clipboard.writeText(hit.address); status.replaceChildren(K.L('COPIED', 'primary')); } catch (e) { status.replaceChildren(K.L('COULD NOT COPY', 'destructive')); } });
+      /* Vault or address: chosen here, said on the button and in the ticket. The vault is where it always went. */
+      const where = !hit.to_exact ? null : pick([[hit.id, 'THEIR VAULT'], [hit.to_exact, 'THIS ADDRESS']], hit.to, v => choose({ ...hit, to: v }));
+      const at_ = exact(hit) ? K.kv('ADDRESS', K.T(shortAddress(hit.address), 'primary')) : null;
+      if (at_) at_.title = hit.address;
       K.put(toEcho, K.kv('TO', act(whoOf(hit), () => hit.id && Shell.open(hit.id), 'primary')),
         outside(hit) ? K.kv('CHECKED', 'NO PLAYER', 'hint') : null,
-        hit.guild_name || hit.guild_id ? K.kv('GUILD', anyName(hit.guild_name || hit.guild_id)) : null, st ? K.kv('STANCE', K.B(st[0], st[1])) : null, hit.kind && !outside(hit) ? K.kv('KIND', K.up(hit.kind)) : null,
-        K.tight(add, K.sp(), outside(hit) ? copy : null, K.link('CHANGE', () => { to = null; toEcho.replaceChildren(K.empty('NOBODY CHOSEN')); paintAssets(); })));
+        hit.guild_name || hit.guild_id ? K.kv('GUILD', anyName(hit.guild_name || hit.guild_id)) : null, st ? K.kv('STANCE', K.B(st[0], st[1])) : null, hit.kind && !outside(hit) ? K.kv('KIND', K.up(hit.kind)) : null, where, at_,
+        K.tight(add, K.sp(), outside(hit) || exact(hit) ? copy : null, K.link('CHANGE', () => { to = null; toEcho.replaceChildren(K.empty('NOBODY CHOSEN')); paintAssets(); })));
       paintAssets();
     }
     const yours = id => reps.some(r => r.player_id === id);
@@ -335,7 +343,7 @@
     const clear = K.name(K.btn('CLEAR', 'secondary', () => { if (location.hash.replace(/\/$/, '') === '#you/send') ctx.refresh(); else Shell.go('#you/send'); }), 'Clear the send form');
     K.put(heldSec, assetRow, K.tight(amt, K.name(K.link('MAX', () => { const a = asset(); if (!a) return; amt.field.value = text = units(String(a.amount), expOf(a)).replace(/,/g, ''); changed(); }), 'Send all that is held')), facts, status, go, clear);
     clear.style.alignSelf = 'stretch';
-    return { node: K.stack(K.sec('TO', listBox, toEcho), K.sec('FROM', fromTabs, fromBody), K.sec('SEND', heldSec)), choose, playerHit, stanceOf, chosen: () => [to, ...list.map(r => r.hit)].filter(Boolean).map(h => h.to) };
+    return { node: K.stack(K.sec('TO', listBox, toEcho), K.sec('FROM', fromTabs, fromBody), K.sec('SEND', heldSec)), choose, playerHit, stanceOf, chosen: () => [to, ...list.map(r => r.hit)].filter(Boolean).map(h => h.id || h.to) };
   }
 
   /* ── History ──────────────────────────────────────────────────────────── */

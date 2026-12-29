@@ -1539,20 +1539,22 @@ async fn preview_send(args: &Value) -> Result<Preview, String> {
     let steps = send_steps(from.as_deref(), &rows, &denom);
     let too_many = rows.len() > SEND_MAX_TO;
     let total: u64 = rows.iter().map(|(_, a)| a).sum();
-    let names: Vec<String> = rows.iter().map(|(p, _)| feed::name_of(p)).collect();
+    let mut names: Vec<String> = rows.iter().map(|(p, _)| crate::mcp::send_guard::recipient_words(p, None)).collect();
     let words = |base: f64| amount_words(&denom, base);
     let mut pv = Preview { plan: format!("Send {} · {}", words(total as f64), names_words(&names)), key: "cmd-enter", steps, ..Default::default() };
     if too_many {
         // One transaction carries them all; the chain takes no more.
         return Ok(pv.refuse(format!("Send not sent · {} players, {SEND_MAX_TO} at most", rows.len()), "too_many"));
     }
-    for ((p, a), name) in rows.iter().zip(names.iter()) {
+    for ((p, a), name) in rows.iter().zip(names.iter_mut()) {
         if *a == 0 {
             pv = pv.refuse(format!("Send to {name} not sent · {}", words(0.0)), "zero");
             continue;
         }
         match crate::mcp::tools::board_pages::mcp_transfer_preview(from.clone(), p.clone(), denom.clone(), *a as f64).await {
             Ok(v) => {
+                // An address paid itself says whose it is, as the chain has it.
+                *name = crate::mcp::send_guard::recipient_words(p, v["recipient_id"].as_str());
                 let why: Vec<String> = v["problems"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).filter(|w| !w.starts_with("balance is")).collect()).unwrap_or_default();
                 if let Some(w) = why.first() {
                     pv = pv.refuse(format!("Send to {name} not sent · {w}"), "send_refused");
@@ -1565,6 +1567,7 @@ async fn preview_send(args: &Value) -> Result<Preview, String> {
         }
         pv.effect.push(eff(name, format!("+{}", words(*a as f64))));
     }
+    pv.plan = format!("Send {} · {}", words(total as f64), names_words(&names));
     if let Some(bal) = pv.extra.get("balance").and_then(|b| b.as_f64()) {
         let who = if from.is_some() { "Balance" } else { "You" };
         pv.effect.insert(0, eff(who, format!("{} → {}", words(bal), words(bal - total as f64))));
@@ -2098,10 +2101,10 @@ async fn send_many(app: &tauri::AppHandle, from: &Option<String>, to: &[(String,
     let mut balance: Option<f64> = None;
     for (who, ualpha) in to {
         if *ualpha == 0 {
-            return Err(format!("refused: {} · {}", feed::name_of(who), amount_words(denom, 0.0)));
+            return Err(format!("refused: {} · {}", crate::mcp::send_guard::recipient_words(who, None), amount_words(denom, 0.0)));
         }
         let pv = crate::mcp::tools::board_pages::mcp_transfer_preview(from.clone(), who.clone(), denom.to_string(), *ualpha as f64).await?;
-        let (type_url, payload) = send_msg_of(&pv, *ualpha).map_err(|e| format!("{e} ({})", feed::name_of(who)))?;
+        let (type_url, payload) = send_msg_of(&pv, *ualpha).map_err(|e| format!("{e} ({})", crate::mcp::send_guard::recipient_words(who, None)))?;
         msgs.push((type_url, payload));
         index = pv.pointer("/from/index").and_then(|i| i.as_u64()).map(|i| i as u32);
         balance = balance.or_else(|| pv["balance"].as_f64());
@@ -2558,7 +2561,8 @@ fn result_line(act: &str, args: &Value, pv: &Value, ctx: &Ctx, block: u64) -> (S
         }
         "send" => {
             let rest = after_verb(&plan).replacen(" · ", " to ", 1);
-            refs = args.get("to").and_then(|v| v.as_array()).map(|a| a.iter().map(|r| s(r, &["player", "to"])).filter(|p| !p.is_empty()).map(|p| Ref::new("player", &p, Some(feed::name_of(&p)))).collect()).unwrap_or_default();
+            // A row that pays an address itself names its holder in `owner`.
+            refs = args.get("to").and_then(|v| v.as_array()).map(|a| a.iter().map(|r| s(r, &["owner", "player", "to"])).filter(|p| !p.is_empty()).map(|p| Ref::new("player", &p, Some(feed::name_of(&p)))).collect()).unwrap_or_default();
             (format!("Sent {rest}"), format!("sent {rest}"))
         }
         "revoke_allocation" => ("Revoked allocation".into(), "revoked allocation".into()),

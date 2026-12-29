@@ -44,13 +44,13 @@
   const loops = { sweep: { enabled: true, interval_secs: 600, min_send_alpha: 1, keep_reserve_alpha: 0, min_charge: 8, max_sends_per_scan: 25, include_bait: true, dry_run: false } };
   const sweepEntries = [{ player_id: '1-271', index: 1, name: 'Beverly-Mwangi', amount_ualpha: '40500000000', alpha_before: 40500 }, { player_id: '1-1535', index: 40, name: 'Greg-Eastwood', amount_ualpha: '1250000', alpha_before: 1.25 }];
   const balances = { [ME + '|ualpha']: 240402039988, [ME + '|uguild.0-1']: 535160, '1-271|ualpha': 40500000000, '0-10|uguild.0-10': 1000000, '0-11|uguild.0-11': 1000000, '0-11|ualpha': 2500000, '0-12|uguild.0-12': 2000000, '0-13|uguild.0-13': 3000000 };
-  const names = { '1-1204': 'Sable', '1-271': 'Beverly-Mwangi', '1-2395': 'Vernon-Fenwick', '1-88': 'Tidewright' };
+  const names = { '1-1204': 'Sable', '1-271': 'Beverly-Mwangi', '1-2395': 'Vernon-Fenwick', '1-88': 'Tidewright', '1-907': 'Marrow' };
   const words = (denom, base) => (denom === 'ualpha' ? base / 1e6 + 'g' : base / 1e6 + ' ' + ((denoms[denom] || {}).display_name || denom));
   const infusion = (type, id, label, pid, name, fuel, cap, commission, ratio, reversible, more) => ({ key: id + '|' + pid, destination_type: type, destination_id: id, destination_label: label, guild_id: type === 'reactor' ? '0-1' : '', validator: type === 'reactor' ? 'structsvaloper1' + id : '',
     moniker: '', validator_jailed: false, validator_status: type === 'reactor' ? 'BOND_STATUS_BONDED' : '', player_id: pid, player_name: name, hd_index: 0, address: 'structs1' + pid, vault_held: true, fuel_ualpha: fuel, power_mw: cap, capacity_mw: cap, commission, commission_mw: 0, ratio,
     defusing_ualpha: 0, dead: false, generator_disabled: false, reversible, destroyed: false, holder_grid: { capacity_mw: 166940967950, load_mw: 141001002000, structs_load_mw: 6530000, capacity_secondary_mw: 0, allocatable_mw: 25939965950 }, ...more });
   const preview = a => {
-    const r = a.args.to[0], treasury = a.act === 'guild_send', holder = treasury ? a.args.guild : a.args.from || ME, bal = balances[holder + '|' + a.args.denom] || 0, name = names[r.player] || r.player;
+    const r = a.args.to[0], treasury = a.act === 'guild_send', holder = treasury ? a.args.guild : a.args.from || ME, bal = balances[holder + '|' + a.args.denom] || 0, name = /^exact:/.test(r.player) ? (names[r.owner] || r.owner) + ' at ' + r.player.slice(6, 18) + '…' + r.player.slice(-6) : names[r.player] || r.player;
     const as = treasury ? stores.guilds.find(g => g.guild_id === holder).signs_as : holder === ME ? signer : { label: names[holder], id: holder, index: 1, kind: 'replicant', right: null, via: 'owner', words: names[holder] + ' · ' + holder + ' · your replicant', held: true };
     const out = { act: a.act, plan: { label: 'Send ' + words(a.args.denom, r.amount) + ' · ' + name + (treasury ? ' · from ' + holder + ' treasury' : ''), key: 'cmd-enter' },
       effect: [{ label: treasury ? holder + ' treasury' : holder === ME ? 'You' : 'Balance', value: words(a.args.denom, bal) + ' → ' + words(a.args.denom, bal - r.amount) }, { label: name, value: '+' + words(a.args.denom, r.amount) }],
@@ -117,7 +117,7 @@
       : { lines: [{ actor: 'YOU', id: 'fl-9', severity: 'notice', subject: { id: '1-88', kind: 'player', label: 'Tidewright' }, refs: [{ id: '1-88', kind: 'player', label: 'Tidewright' }], t_ms: Date.now() - 7200000, words: 'sent 12.5g to Tidewright' },
         { actor: 'ORDER', id: 'fl-1', order: 'Sweep', refs: [{ id: ME, kind: 'player' }], severity: 'notice', subject: { id: 'Sweep', kind: 'order', label: 'Sweep' }, t_ms: Date.now() - 600000, words: 'swept 25g from 25 player(s) to you · 499 still over threshold' }] }),
     mcp_ticket_preview: preview,
-    mcp_ticket_sign: a => ({ ok: true, key: a.act + '-1', result: { words: 'Sent to ' + (names[a.args.to[0].player] || a.args.to[0].player), block: HEIGHT, signed_at_block: HEIGHT }, steps: [{ msg: 'send', done: true }], line: {} }),
+    mcp_ticket_sign: a => ({ ok: true, key: a.act + '-1', result: { words: 'Sent to ' + (names[a.args.to[0].player] || String(a.args.to[0].player).replace(/^exact:(.{12}).*(.{6})$/, (_, x, y) => (names[a.args.to[0].owner] || a.args.to[0].owner) + ' at ' + x + '…' + y)), block: HEIGHT, signed_at_block: HEIGHT }, steps: [{ msg: 'send', done: true }], line: {} }),
     mcp_send_lookup: lookup,
     terminal_guild_members: a => ({ count: 3, dated: 3, guild_id: a.guildId, height: HEIGHT, members: [{ player_id: ME, name: 'Marklifer', rank: 5, online: true, tag: 'OH' }, { player_id: '1-2395', name: 'Vernon-Fenwick', rank: 101, online: true, tag: 'OH', substation_id: '4-1' }, { player_id: '1-1135', name: 'Gary-Carter', rank: 101, online: true, tag: 'OH', substation_id: '4-1' }] }),
     mcp_inventory_history: a => { const who = inventories[a.player || ME] || inventories[ME], page = a.page || 1; return { player: { player_id: who.player.player_id, name: who.player.name, address: who.player.address }, rows: JSON.parse(JSON.stringify(pages[page] || [])), page, has_more: page === 1,
@@ -186,7 +186,7 @@
   F.matrix_refs = a => ({ refs: (a.ids || []).filter(id => id === '1-61').map(id => ({ id, kind: 'player', title: 'Tern', subtitle: '[OH] PID #1-61' })) });
   /* A raid's other side is a player's primary address (structs-pg: seized/forfeited rows carry it as the counterparty). */
   const lookup = F.mcp_send_lookup;
-  F.mcp_send_lookup = a => (String(a.query) === 'structs1marrow0000000000000000000000000000' ? { query: a.query, hits: [{ kind: 'player', id: '1-907', name: 'Marrow', guild_id: '0-7', guild_name: 'VitalityDAO', via: 'address', to: '1-907' }] }
+  F.mcp_send_lookup = a => (String(a.query) === 'structs1marrow0000000000000000000000000000' ? { query: a.query, hits: [{ kind: 'player', id: '1-907', name: 'Marrow', guild_id: '0-7', guild_name: 'VitalityDAO', via: 'address', address: a.query, to: '1-907', to_exact: 'exact:' + a.query }] }
     : String(a.query) === 'structs1kestrel000000000000000000000000000' ? { query: a.query, hits: [{ kind: 'player', id: '1-88', name: 'Kestrel', guild_id: '0-9', guild_name: 'Mad Scientists', via: 'address', to: '1-88' }] } : lookup(a));
 })();
 

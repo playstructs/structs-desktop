@@ -265,6 +265,35 @@ pub async fn verified_primary_owner() -> Result<String, String> {
     verified_primary_send_target().await.map(|(_, pid)| pid)
 }
 
+/// `exact:structs1…`: pay THIS address, not the vault of the player who
+/// registered it. A bare registered address keeps meaning its owner; anything
+/// that does not know the prefix refuses it (neither an id nor an address), so
+/// it can never be paid somewhere else by mistake.
+pub const EXACT: &str = "exact:";
+
+/// The address an `exact:` recipient names, or `None` for any other recipient.
+pub fn exact_address(to: &str) -> Option<&str> {
+    to.trim().strip_prefix(EXACT).map(str::trim)
+}
+
+/// An address short enough for a line, both ends kept: `structs1fefm…d3f9vx`.
+pub fn short_address(addr: &str) -> String {
+    if !addr.is_ascii() || addr.len() <= 20 {
+        return addr.to_string();
+    }
+    format!("{}…{}", &addr[..12], &addr[addr.len() - 6..])
+}
+
+/// A recipient as a person reads it: a name, or for an `exact:` recipient the
+/// address with whose it is.
+pub fn recipient_words(to: &str, holder: Option<&str>) -> String {
+    match (exact_address(to), holder) {
+        (Some(a), Some(h)) => format!("{} at {}", crate::mcp::feed::name_of(h), short_address(a)),
+        (Some(a), None) => short_address(a),
+        (None, _) => crate::mcp::feed::name_of(to),
+    }
+}
+
 /// Pure part of [`resolve_recipient_owner`]: is `to` an owner id (returned
 /// as-is), an address (`Ok(None)` — needs a chain lookup), or neither?
 fn classify_recipient(to: &str) -> Result<Option<String>, String> {
@@ -413,6 +442,20 @@ mod tests {
         assert!(classify_recipient("2-223").is_err());
         assert!(classify_recipient("").is_err());
         assert!(classify_recipient("null").is_err());
+    }
+
+    /// `exact:` is opt-in, and every path that does not know it refuses it.
+    #[test]
+    fn an_exact_address_is_never_read_as_its_owner() {
+        let exact = format!("{EXACT}{GOOD}");
+        assert_eq!(exact_address(&exact), Some(GOOD));
+        assert_eq!(exact_address(GOOD), None);
+        assert_eq!(exact_address("1-194"), None);
+        assert!(classify_recipient(&exact).is_err());
+        assert!(validate_vault_send("1-7", &exact, "1").is_err());
+        assert_eq!(short_address(GOOD), "structs1qpzr…y9x8gf");
+        assert_eq!(recipient_words(&exact, None), short_address(GOOD));
+        assert!(recipient_words(&exact, Some("1-99999999")).ends_with(&format!(" at {}", short_address(GOOD))));
     }
 
     #[test]

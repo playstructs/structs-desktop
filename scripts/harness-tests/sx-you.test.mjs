@@ -19,6 +19,21 @@ await all(
     await type(w, 'Amount', 5); await wait(w, 300); const b = btn(w, /^SEND 5g TO TERN$/); check('the button says how much and to whom', !!b); b.click(); await wait(w, 300); check('send: a ticket first', !!float(w) && !calls(w, 'mcp_ticket_sign').length, ticket(w));
     await sign(w, 'SEND 5g TO TERN'); const a = last(w, 'mcp_ticket_sign'); { const f = float(w), said = f && f.querySelector('.sui-message-inline-alert-text'), tag = f && f.querySelector('.sui-section-tag'); check('…what it did, and the ticket\'s title, each stay one run of words (a unit or an id is not a row of its own)', !!said && said.children.length === 1 && [...said.childNodes].every(n => n.nodeType === 1) && tag.children.length === 1, f && f.innerHTML.slice(-600)); } check('send: 5 g is 5,000,000 µg, to that player', a && a.act === 'send' && a.args.to[0].player === '1-61' && Number(a.args.to[0].amount) === 5000000 && a.args.denom === 'ualpha', JSON.stringify(a));
   },
+  async () => {
+    /* A player found by one of their own addresses: their vault unless the address itself is asked for. */
+    const A = 'structs1qpzry9x8gf2tvdw0s3jn54khce6mua7l0s3jn5', hit = { kind: 'player', id: '1-61', name: 'Tern', guild_id: '0-1', guild_name: 'Orbital Hydro', via: 'address', address: A, to: '1-61', to_exact: 'exact:' + A };
+    const w = await at('#you/send/to/1-61', { mcp_send_lookup: a => ({ query: a.query, hits: [hit] }) }); await type(w, 'Amount', 5); await wait(w, 300);
+    check('found by address: the vault is still where it goes', !!btn(w, /^SEND 5g TO TERN$/) && !!btn(w, /^THIS ADDRESS$/) && !/qpzr/.test(room(w)), room(w).slice(-300));
+    btn(w, /^THIS ADDRESS$/).click(); await wait(w, 300); const b = btn(w, /^SEND 5g TO THIS ADDRESS$/); check('this address: the button says so, the address is shown, the amount is kept', !!b && !off(b) && /structs1qpzr…0s3jn5/i.test(room(w)), room(w).slice(-300));
+    b.click(); await wait(w, 300); check('…and the ticket shows it', /ADDRESSstructs1qpzr…/i.test(ticket(w)) && /TERN/.test(ticket(w)), ticket(w)); await sign(w, 'SEND 5g TO THIS ADDRESS');
+    const c = last(w, 'mcp_ticket_sign'); check('…and it is that address that is signed for, with whose it is', c && c.args.to[0].player === 'exact:' + A && c.args.to[0].owner === '1-61' && Number(c.args.to[0].amount) === 5000000, JSON.stringify(c));
+  },
+  async () => {
+    const A = 'structs1qpzry9x8gf2tvdw0s3jn54khce6mua7l0s3jn5', w = await at('#you/send/to/1-61/from/0-1', { mcp_send_lookup: a => ({ query: a.query, hits: [{ kind: 'player', id: '1-61', name: 'Tern', via: 'address', address: A, to: '1-61', to_exact: 'exact:' + A }] }) });
+    await type(w, 'Amount', 1); btn(w, /^THIS ADDRESS$/).click(); await wait(w, 400); const b = btn(w, /^SEND 1g/); check('from a treasury: an address is refused before anything is asked, and says why', !!b && off(b) && /A TREASURY PAYS A PLAYER/i.test(room(w)), room(w).slice(-300));
+    btn(w, /^THEIR VAULT$/).click(); await wait(w, 400); check('…and their vault still works', !!btn(w, /^SEND 1g TO TERN$/) && !off(btn(w, /^SEND 1g TO TERN$/)), room(w).slice(-300));
+  },
+  async () => { const w = await at('#you/send/to/1-61', TERN); check('found by name or id: no address to choose', !btn(w, /^THIS ADDRESS$/)); },
   async () => { const w = await at('#you/send/to/1-61', TERN); await type(w, 'Amount', '999999999'); await wait(w, 300); const b = btn(w, /^SEND/); if (b && !off(b)) { b.click(); await wait(w, 300); } check('more than you hold is never signed', !calls(w, 'mcp_ticket_sign').length && !(float(w) && btn(w, /^SEND$/, float(w)) && !off(btn(w, /^SEND$/, float(w)))), room(w).slice(-200) + ticket(w)); },
   async () => { const w = await at('#you/history'), t = room(w); check('history: every way to narrow it', ['kall', 'kin', 'kout', 'ksent', 'kraids', 'ktokens'].every(k => !!spot(w, k)), t.slice(0, 300)); const n = t.length; await tap(w, 'kin', 200); check('history: IN leaves only what came in', room(w).length < n || /Nothing/i.test(room(w))); },
   async () => { const w = await at('#you/balances', { mcp_inventory: refuse('Chain unreachable') }), t = room(w); check('a failed reading says so and shows no zero balance', /unreachable/i.test(t) && /In hand—/.test(t), t.slice(0, 400)); },

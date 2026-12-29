@@ -15,7 +15,9 @@
 //!
 //! Each hit carries `to`, the value Send puts in its args: the OWNER id for a
 //! player or guild however it was found (a vault send to the owner lands in
-//! the very vault whose address was typed), the address itself otherwise. The
+//! the very vault whose address was typed), the address itself otherwise. A
+//! player found by a registered address also carries `to_exact`, which pays
+//! that address instead of the vault. The
 //! transfer preview re-resolves `to` on chain before anything is signed; this
 //! is a lookup, not an authority.
 
@@ -83,6 +85,7 @@ fn player_hit(r: &Value, via: &str, address: Option<&str>) -> Option<Value> {
         "address": address,
         "via": via,
         "to": id,
+        "to_exact": address.filter(|_| via == "address").map(|a| format!("{}{a}", crate::mcp::send_guard::EXACT)),
     }))
 }
 
@@ -202,6 +205,17 @@ mod tests {
         assert_eq!(vault_owner("structs1xyf5r4evxttxftjdse68kx0uqd44lmntyerrss", owners).as_deref(), Some("1-194"));
         assert_eq!(vault_owner("structs1tzsn9wawvgvgeag08j070lw5ke9gh4rm52l5aa", owners).as_deref(), Some("0-1"));
         assert_eq!(vault_owner("structs1xyf5r4evxttxftjdse68kx0uqd44lmntyerrss", ["1-7"]), None);
+    }
+
+    /// Only a REGISTERED address can be paid itself: a vault's address and a
+    /// name are the owner's vault either way.
+    #[test]
+    fn a_registered_address_offers_itself_as_well_as_the_vault() {
+        let row = json!({ "player_id": "1-7", "username": "Tern" });
+        let h = player_hit(&row, "address", Some("structs1abc")).unwrap();
+        assert_eq!((h["to"].as_str(), h["to_exact"].as_str()), (Some("1-7"), Some("exact:structs1abc")));
+        assert!(player_hit(&row, "vault", Some("structs1abc")).unwrap()["to_exact"].is_null());
+        assert!(player_hit(&row, "id", None).unwrap()["to_exact"].is_null());
     }
 
     #[test]

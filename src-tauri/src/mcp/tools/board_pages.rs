@@ -1331,8 +1331,8 @@ pub async fn mcp_transfer_preview(
     }
 
     // Where is it going? A player or guild (by id, or by a player's registered
-    // address) is paid vault→vault; anything else is an outside address, paid
-    // from the sender's vault with a bank send.
+    // address) is paid vault→vault; an outside address, or a registered one
+    // asked for by itself (`exact:`), from the sender's vault with a bank send.
     let client = crate::mcp::cosmos_client::CosmosClient::new();
     let dest = match resolve_destination(&client, &to).await {
         Ok(d) => Some(d),
@@ -1347,7 +1347,7 @@ pub async fn mcp_transfer_preview(
         }
     }
     // A guild token only lands where the chain lets it (`guild_token_refusal`).
-    if let Some(Destination::External(addr)) = &dest {
+    if let Some(Destination::Address { addr, holder }) = &dest {
         if is_guild_denom(&denom) {
             let mut owners: Vec<String> = crate::matrix::directory::all().into_iter().map(|(id, _)| id).collect();
             owners.extend(crate::mcp::roster_cache::all_rows().into_iter().map(|r| r.player_id));
@@ -1355,7 +1355,7 @@ pub async fn mcp_transfer_preview(
                 owners.extend(gs.into_iter().map(|g| g.id));
             }
             let known_vault = crate::mcp::recipient::vault_owner(addr, owners.iter().map(String::as_str)).is_some();
-            if let Some(why) = guild_token_refusal(&denom, addr, false, known_vault) {
+            if let Some(why) = guild_token_refusal(&denom, addr, holder.is_some(), known_vault) {
                 problems.push(why);
             }
         }
@@ -1363,9 +1363,18 @@ pub async fn mcp_transfer_preview(
 
     // Who is on the other end? Named by owner id for a player — a bech32
     // string is not a person.
-    let recipient_id = match &dest {
+    let to_owner_id = match &dest {
         Some(Destination::Owner(owner)) => Some(owner.clone()),
         _ => None,
+    };
+    let recipient_id = match &dest {
+        Some(Destination::Address { holder, .. }) => holder.clone(),
+        _ => to_owner_id.clone(),
+    };
+    // The bare address from here on: `exact:` is how it was asked for.
+    let to = match &dest {
+        Some(Destination::Address { addr, .. }) => addr.clone(),
+        _ => to,
     };
     let recipient_row = recipient_id.as_ref().and_then(|pid| roster_cache::get_row(pid));
     let recipient = match (&dest, &recipient_row) {
@@ -1386,7 +1395,7 @@ pub async fn mcp_transfer_preview(
     if !player_id.is_empty() {
         match client.vault(&player_id).await {
             Ok((vault, provisioned)) => {
-                if matches!(dest, Some(Destination::External(_))) && !provisioned {
+                if matches!(dest, Some(Destination::Address { .. })) && !provisioned {
                     problems.push("the sender's vault is not provisioned — pay a player instead".into());
                 }
                 balance = coin_amount(&client.bank_balances(&vault).await.unwrap_or_default(), &denom);
@@ -1419,7 +1428,8 @@ pub async fn mcp_transfer_preview(
             "address": address, "vault_address": vault_address,
         },
         "to": to,
-        "to_owner_id": recipient_id,
+        // Set only when the owner's VAULT is paid (`send_msg_of` reads it).
+        "to_owner_id": to_owner_id,
         // null here is the point: an unrecognised destination must be shown as
         // an external address, not silently rendered as if it were a teammate.
         "recipient": recipient,
@@ -1437,9 +1447,10 @@ pub async fn mcp_transfer_preview(
 enum Destination {
     /// A player or guild — paid vault→vault with `MsgVaultSend`.
     Owner(String),
-    /// An address no player has registered — paid from the sender's vault
-    /// with `MsgPlayerSend`, exactly as the v0.22 webapp does.
-    External(String),
+    /// An address paid itself, from the sender's vault with `MsgPlayerSend`,
+    /// exactly as the v0.22 webapp does: one no player has registered, or a
+    /// player's own (`holder`) when it was asked for as `exact:`.
+    Address { addr: String, holder: Option<String> },
 }
 
 async fn resolve_destination(
@@ -1449,10 +1460,12 @@ async fn resolve_destination(
     if crate::mcp::send_guard::validate_owner_id("recipient", to).is_ok() {
         return crate::mcp::send_guard::resolve_recipient_owner(to).await.map(Destination::Owner);
     }
+    let exact = crate::mcp::send_guard::exact_address(to);
+    let to = exact.unwrap_or(to);
     crate::mcp::send_guard::validate_addr("destination", to)?;
     match client.address_player(to).await {
-        Ok(Some(owner)) => Ok(Destination::Owner(owner)),
-        Ok(None) => Ok(Destination::External(to.to_string())),
+        Ok(Some(owner)) if exact.is_none() => Ok(Destination::Owner(owner)),
+        Ok(holder) => Ok(Destination::Address { addr: to.to_string(), holder }),
         Err(e) => Err(format!("could not look up {to} on chain: {e}")),
     }
 }
@@ -1519,7 +1532,7 @@ pub async fn mcp_transfer_execute_impl(
             crate::mcp::send_guard::vault_send_payload(&player_id, &owner, &denom, &amount_str)
                 .map_err(|e| format!("refused: {e}"))?,
         ),
-        Destination::External(addr) => {
+        Destination::Address { addr, .. } => {
             let (vault, _) = client.vault(&player_id).await.map_err(|e| format!("refused: {e}"))?;
             crate::mcp::send_guard::validate_send(&vault, &addr, &amount_str)
                 .map_err(|e| format!("refused: {e}"))?;
@@ -1534,7 +1547,8 @@ pub async fn mcp_transfer_execute_impl(
         }
     };
 
-    let sent_words = format!("sent {} from {name} to {}", crate::mcp::ticket_acts::amount_words(&denom, amount_str.parse::<f64>().unwrap_or(0.0)), feed::name_of(&to));
+    let holder = preview["recipient_id"].as_str();
+    let sent_words = format!("sent {} from {name} to {}", crate::mcp::ticket_acts::amount_words(&denom, amount_str.parse::<f64>().unwrap_or(0.0)), crate::mcp::send_guard::recipient_words(&to, holder));
     let result = feed::reported("Send", feed::Severity::Important, async { match index {
         // A vplayer signs through the same bridge every loop uses.
         Some(i) => crate::mcp::tx_retry::sign_with_retry(&app, i, type_url, payload, "board:transfer").await,
@@ -1546,7 +1560,7 @@ pub async fn mcp_transfer_execute_impl(
         None => crate::mcp::tx_retry::sign_once_coded(&app, 0, type_url, payload, "board:transfer")
             .await
             .map_err(|(e, code)| if code.is_some() { format!("refused: {e}") } else { e }),
-    } }, |_| transfer_line(sent_words.clone(), &to).naming(feed::Ref::player(&player_id)))
+    } }, |_| transfer_line(sent_words.clone(), holder.unwrap_or(&to)).naming(feed::Ref::player(&player_id)))
     .await;
 
     match result {
