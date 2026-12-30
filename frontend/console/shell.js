@@ -172,8 +172,7 @@
     if (window.ConsoleFrame) window.ConsoleFrame.counts(state);
     const a = $('sx-alerts'), m = $('sx-messages');
     if (!a) return;
-    const i = K.el('i', 'sui-icon sui-icon-attention'); i.setAttribute('aria-hidden', 'true');
-    a.replaceChildren(i); if (state.counts.needs) a.append(K.B(String(state.counts.needs), 'warning'));
+    a.replaceChildren(K.ic('attention', 'md', 'text-warning')); if (state.counts.needs) a.append(K.B(String(state.counts.needs), 'warning'));
     a.setAttribute('aria-label', 'Needs you: ' + (state.counts.needs || 'nothing'));
     m.replaceChildren(K.el('i', 'sui-icon-md icon-phone')); if (state.counts.unread) m.append(K.B(String(state.counts.unread)));
     m.setAttribute('aria-label', 'Messages: ' + (state.counts.unread || 'none') + ' unread');

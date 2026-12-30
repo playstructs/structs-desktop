@@ -3232,7 +3232,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         // draws this surface, and `.sui-screen-nav-item` the header.
         '<div class="sui-panel sui-theme-' + esc(c.theme || 'neutral') + ' agent-ui-surface">' +
           '<div class="sui-screen-nav-item">' + title + ' <span class="agent-ui-mark">⚡ Agent</span>' +
-            '<a class="sui-screen-nav-close agent-ui-close" href="javascript:void(0)">✕</a></div>' +
+            '<a class="sui-screen-nav-close agent-ui-close" href="javascript:void(0)" aria-label="Close"><i class="sui-icon sui-icon-sm icon-close" aria-hidden="true"></i></a></div>' +
           '<div class="sui-offcanvas-body">' + inner + '</div>' +
         '</div>';
       document.body.appendChild(overlay);
@@ -3439,7 +3439,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       });
 
       var close = document.createElement('button');
-      close.textContent = '✕';
+      close.innerHTML = '<i class="sui-icon sui-icon-sm icon-close" aria-hidden="true"></i>';
       close.setAttribute('aria-label', 'Dismiss');
       close.style.cssText = [
         'cursor:pointer', 'border:none', 'background:transparent',
@@ -4362,7 +4362,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       if (rows.length && why != null) {
         var sys = item('system', 'System', 'System stopped' + (why ? ', ' + why : '') + ', open Network diagnostics');
         sys.setAttribute('data-state', 'amber');
-        var mark = el('i', 'sui-icon sui-icon-md sui-icon-attention');
+        var mark = el('i', 'sui-icon sui-icon-md icon-attention sui-text-warning');
         mark.setAttribute('aria-hidden', 'true');
         sys.appendChild(mark);
         sys.appendChild(label('System stopped' + (why ? ' · ' + why : ''), 'warning'));

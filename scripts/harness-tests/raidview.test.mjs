@@ -1550,6 +1550,17 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
   check('…and the switch now shows OFF and offers to activate', !!sw2 && sw2.getAttribute('data-state') === 'off');
   check('offline: the properties screen shows the unpowered glyph and the weapon is inert',
     !!chunk.querySelector('.sui-screen-properties i.icon-unpowered') && !!chunk.querySelector('a.sui-panel-btn[data-action="attack:primary"].sui-mod-disabled'));
+  // The daily step: the chain will not switch a rig back on once today's is proven, and the game shows the disabled switch.
+  {
+    const rig = S.structsById['5-6'], was = S.controlledInfo['1-9'], sw = day => { S.controlledInfo['1-9'] = { charge: 5, overloaded: false, day }; sel('5-1'); sel('5-6'); return [...d.querySelectorAll('img[src*="panel-switch"]')].map(i => i.getAttribute('data-state')).join(); };
+    rig.online = false;
+    check('a rig that is off with its step to do can be switched on', sw({ mine: [1, 3, 'todo'], refine: [0, 6, 'done'] }) === 'off' && !!d.querySelector('a.rv-switch[data-action="activate"]'));
+    check('…once today\'s step is proven its switch is the disabled one, and cannot be pressed', sw({ mine: [2, 3, 'done'], refine: [0, 6, 'todo'] }) === 'disabled' && !d.querySelector('a.rv-switch'));
+    check('…a step the roster has not read is never taken for done', sw({ mine: [null, null, 'unread'] }) === 'off' && sw(null) === 'off');
+    rig.online = true;
+    check('…and a rig that is on can still be switched off', sw({ mine: [2, 3, 'done'] }) === 'on');
+    S.controlledInfo['1-9'] = was; sel('5-1');
+  }
   RV._applyStatusDelta({ struct_id: '5-1', status_old: 3, status: 7 });
   check('…and back on again from the frame', S.structsById['5-1'].online === true && !RV._badgesFor(S.structsById['5-1']).includes('sui-icon-energy-deactivated'));
   S.controlledInfo['1-9'] = { charge: 5, overloaded: true };

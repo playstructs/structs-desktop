@@ -412,7 +412,7 @@
       return;
     }
     /* What the map has to say about an act: the ticker carries it. */
-    if (m.type === 'rv-note') { if (typeof m.text === 'string' && m.text.trim()) tick(sprite(m.kind === 'sui-mod-destructive' || m.kind === 'sui-mod-warning' ? 'attention' : 'defender-block'), m.text.trim().slice(0, 120)); return; }
+    if (m.type === 'rv-note') { if (typeof m.text === 'string' && m.text.trim()) tick(/^sui-mod-(destructive|warning)$/.test(m.kind) ? K.ic('attention', 'md', 'text-warning') : K.ic('info', 'md'), m.text.trim().slice(0, 120)); return; }
     /* A Player Chunk's portrait pressed: that player's dossier. */
     if (m.type === 'rv-dossier') { if (typeof m.player === 'string' && PLAYER.test(m.player)) dossier(m.player); return; }
     /* Escape pressed on the map with nothing of its own to shut. */
@@ -845,7 +845,7 @@
       const bad = ours ? end.won === 'defender' : home && end.won !== 'defender';
       out.who = by || 'FLEET';
       out.parts = ['RAID ON ' + (mine(s.owner) && !ours ? 'YOU' : K.up(nameOf(s.owner))), end.result, end.cause || null, m[3] ? m[3] + ' ORE' : null];
-      out.icon = bad ? ['sprite', 'attention'] : ['glyph', 'raid']; out.alert = bad; out.tone = bad ? 'destructive' : null;
+      out.icon = bad ? ['glyph', 'attention'] : ['glyph', 'raid']; out.alert = bad; out.tone = bad ? 'destructive' : null;
     } else if (c === 'fleet_arrive' || c === 'fleet_depart') {
       out.parts = [c === 'fleet_arrive' ? 'FLEET ARRIVED' : 'FLEET LEFT']; out.icon = ['glyph', c === 'fleet_arrive' ? 'incoming' : 'outgoing'];
     } else if (c === 'shield_change') {
@@ -853,13 +853,13 @@
       if ((m = /^shield (\d+) → (\d+)(?: \(([+-]\d+)\))?$/.exec(raw))) {
         const down = Number(m[2]) < Number(m[1]);
         out.parts = ['SHIELD ' + m[1] + ' → ' + m[2], m[3] || null];
-        out.icon = down ? ['sprite', 'attention'] : ['glyph', 'planetary-shield']; out.alert = down; out.tone = down ? 'warning' : null;
+        out.icon = down ? ['glyph', 'attention'] : ['glyph', 'planetary-shield']; out.alert = down; out.tone = down ? 'warning' : null;
       } else { out.parts = [(m = /^shield now (\d+)$/.exec(raw)) ? 'SHIELD ' + m[1] : 'SHIELD CHANGED']; out.icon = ['glyph', 'planetary-shield']; }
     } else if (c === 'block_raid_start') {
       const open = /became raidable/.test(raw), shut = /no longer raidable/.test(raw);
       out.who = '';
       out.parts = [placeWord(s.planet_id || id), open ? 'RAIDABLE' : shut ? 'NOT RAIDABLE' : 'RAID WINDOW CHANGED'];
-      out.icon = open ? ['sprite', 'attention'] : ['glyph', 'planetary-shield']; out.alert = open; out.tone = open ? 'warning' : null;
+      out.icon = open ? ['glyph', 'attention'] : ['glyph', 'planetary-shield']; out.alert = open; out.tone = open ? 'warning' : null;
     } else if (c === 'struct_health' && (m = /^(\S+) health (?:(\d+) → )?(\d+|changed)$/.exec(raw))) {
       const down = m[2] != null && Number(m[3]) < Number(m[2]);
       out.parts = [structWord(m[1]), 'HEALTH ' + (m[2] != null ? m[2] + ' → ' : '') + K.up(m[3])];
@@ -1301,7 +1301,7 @@
       if (st.ticket !== t) return;
       st.ticket = null;
       const said = typeof r === 'string' && r.trim() ? r.split('\n')[0].slice(0, 80) : d.verb + ' SENT';
-      tick(sprite(t.kind === 'move' || t.kind === 'retreat' || t.kind === 'recall' ? 'attacker' : 'defender-block', true), said);
+      tick(K.ic(t.kind === 'move' || t.kind === 'retreat' || t.kind === 'recall' ? 'move' : 'success'), said);
       say(said); read();
     } catch (e) { if (st.ticket !== t) return; t.signing = false; t.error = e; t.v++; }
     paint();

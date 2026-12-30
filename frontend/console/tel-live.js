@@ -117,7 +117,7 @@
       n.dataset.raid = id; n.dataset.side = p.mine ? 'you' : 'mate'; n.setAttribute('role', 'alert'); n.setAttribute('aria-label', 'Raid on ' + placeUp(id));
       if (since < 3000) { n.classList.add('tel-blink'); n.style.animationDelay = '-' + since + 'ms'; } if (since < 300) n.classList.add('arrive');
       const fleet = fc ? (fc.away ? ['away' + (fc.location ? ' at ' : ''), fc.location ? place(fc.location) : ''] : ['on station', '']) : null;
-      const fold = small ? T.menuMark('Show the bulletin', () => { folds.set(id, false); paint(at, p); }, '\u25be') : T.menuMark('Fold the bulletin to one line', () => { folds.set(id, true); paint(at, p); }, '\u25b4');
+      const fold = small ? T.menuMark('Show the bulletin', () => { folds.set(id, false); paint(at, p); }, 'caret-down') : T.menuMark('Fold the bulletin to one line', () => { folds.set(id, true); paint(at, p); }, 'caret-up');
       fold.dataset.act = 'fold';
       if (small) {
         put(n, put(el('div', 'bar'), icon('attention'), title('RAID ON ' + placeUp(id)), put(el('span', 'say'), foeSaid, fleet ? put(el('span', 'fleet'), p.mine ? ' \u00b7 your fleet is ' : ' \u00b7 their fleet is ', fleet[0].replace(/ at $/, '')) : null), T.facts.clockEl(id, 'tel-big'), act, fold));
@@ -149,7 +149,7 @@
         if (at !== slot || at.dataset.pin || !alive() || win.room() !== room) return;
         const m = list[list.length - 1]; if (!m) return fill(at);
         const said = K.gramsIn(String(m.body || ''), { exact: true }), w = el('span', 'say', said); w.title = said;
-        const row = put(el('div', 'tel-pinned'), icon('objectives'), name('PINNED'), T.colourNames(w), meta(m.self ? 'You' : nameOf(m.sender_name || '', m.player_id)), verb('GO', () => win.goEvent(m.event_id), { act: 'go', label: 'Go to the pinned message' }));
+        const row = put(el('div', 'tel-pinned'), icon('beacon'), name('PINNED'), T.colourNames(w), meta(m.self ? 'You' : nameOf(m.sender_name || '', m.player_id)), verb('GO', () => win.goEvent(m.event_id), { act: 'go', label: 'Go to the pinned message' }));
         row.dataset.pinned = m.event_id; fill(at, row);
       }).catch(() => fill(at));
     }
@@ -174,7 +174,7 @@
       for (const r of live) {
         if (onUs(r) || (answered.has(r.planet_id) && r.our_side === 'none') || (homes.has(r.planet_id) && r.our_side === 'attacker')) continue;
         const ours = r.our_side === 'attacker';
-        add(ours ? 5 : 2, r.updated_ms, !ours, 'raid', () => { const n = nowRow('attacker', (ours ? 'YOUR RAID \u00b7 ' : 'RAID ON ') + placeUp(r.planet_id), ours ? 'you' : 'trouble', ours ? (r.status === 'shieldsVulnerable' ? 'shield down' : 'under way') : ['by ', person(r.attacker, C.nameFor(r.attacker))], ['VIEW', () => Shell.map(r.planet_id), 'Watch ' + placeUp(r.planet_id)]); n.dataset.raid = r.planet_id; return n; });
+        add(ours ? 5 : 2, r.updated_ms, !ours, 'raid', () => { const n = nowRow('raid', (ours ? 'YOUR RAID \u00b7 ' : 'RAID ON ') + placeUp(r.planet_id), ours ? 'you' : 'trouble', ours ? (r.status === 'shieldsVulnerable' ? 'shield down' : 'under way') : ['by ', person(r.attacker, C.nameFor(r.attacker))], ['VIEW', () => Shell.map(r.planet_id), 'Watch ' + placeUp(r.planet_id)]); n.dataset.raid = r.planet_id; return n; });
       }
       for (const a of c.asks) if (a && String(a.event_id || '').startsWith('$') && a.player_id !== me) add(3, a.at_ms, true, 'power', () => {
         const f = cards.askFacts({ event_id: a.event_id, power_ask: { kind: 'ask', player: a.player_id, station: a.substation_id, need_mw: a.need_mw, short_mw: a.short_mw }, sender_name: a.name || a.player_id, player_id: a.player_id, ts: a.at_ms });
@@ -184,9 +184,9 @@
       for (const m of msgs) {
         if (!m || !m.work || m.work.kind !== 'offer' || m.self || !String(m.event_id || '').startsWith('$') || Date.now() - Number(m.ts) > 3600000) continue;
         const w = m.work; if (msgs.some(q => q && q.work && q.work.kind === 'done' && q.work.object === w.object && q.work.task === w.task && Number(q.work.block_start) === Number(w.block_start))) continue;
-        add(4, m.ts, true, 'cluster', () => nowRow('codex', 'CLUSTER CALL', '', ['by ', person(m.player_id, m.sender_name)], ['SEE', () => win.goEvent(m.event_id), 'See the Cluster call']));
+        add(4, m.ts, true, 'cluster', () => nowRow('computer', 'CLUSTER CALL', '', ['by ', person(m.player_id, m.sender_name)], ['SEE', () => win.goEvent(m.event_id), 'See the Cluster call']));
       }
-      if (c.contest) add(6, 0, false, 'contest', () => nowRow('objectives', 'SECTOR BLITZ', '', (c.contest.rank ? 'rank ' + c.contest.rank + ' of ' + c.contest.of + ' \u00b7 ' : '') + K.num(c.contest.points) + ' points', ['OPEN', () => Shell.go('#lab/stats/contest'), 'Open the Sector Blitz standings']));
+      if (c.contest) add(6, 0, false, 'contest', () => nowRow('stats', 'SECTOR BLITZ', '', (c.contest.rank ? 'rank ' + c.contest.rank + ' of ' + c.contest.of + ' \u00b7 ' : '') + K.num(c.contest.points) + ' points', ['OPEN', () => Shell.go('#lab/stats/contest'), 'Open the Sector Blitz standings']));
       items.sort((a, b) => a.rank - b.rank || b.at - a.at);
       const rows = items.map(i => { try { const n = i.make(); if (n) n.dataset.now = i.kind; return n; } catch (e) { console.warn('now', i.kind, e); return null; } }).filter(Boolean);
       return { rows, urgent: items.filter(i => i.urgent).length };
@@ -200,18 +200,18 @@
       const mine = all.filter(r => r.defender === pid).length, hits = Math.max(C.hitsBy(pid), all.length - mine), times = n => K.num(n) + (n === 1 ? ' time' : ' times'), last = all[0];
       if (last) await K.places.need([last.planet_id]).catch(() => {});
       if (hits) { const q = T.irow('attention', 'HIT YOU', times(hits), 'rival'); q.dataset.hit = String(hits); out.push(q); }
-      if (mine) { const q = T.irow('attacker', 'YOU HIT THEM', times(mine), 'you'); q.dataset.youHit = String(mine); out.push(q); }
+      if (mine) { const q = T.irow('raid', 'YOU HIT THEM', times(mine), 'you'); q.dataset.youHit = String(mine); out.push(q); }
       if (last) {
         const they = last.attacker === pid, w = WINNER[last.status], won = w ? (w === 'attacker') !== they : null, word = last.live ? 'live' : won == null ? (last.status === 'demilitarized' ? 'voided' : 'ended') : won ? 'you won' : 'you lost', tone = last.live ? (they ? 'trouble' : 'you') : won == null ? '' : won ? 'you' : 'trouble';
         const ore = Number(last.seized_ore) > 0 && window.StructsUnits ? window.StructsUnits.fmtOre(Number(last.seized_ore)) + ' ore' : '';
-        const q = nowRow('attacker', 'RAID ON ' + placeUp(last.planet_id), last.live && they ? 'trouble' : '', [tone ? kw(word, tone) : word, ore ? ' \u00b7 ' + ore : '', last.updated_ms ? ' \u00b7 ' + K.ago(Number(last.updated_ms)).toLowerCase() + ' ago' : ''], last.live && they ? null : ['VIEW', () => Shell.map(last.planet_id), 'Watch ' + placeUp(last.planet_id)]);
+        const q = nowRow('raid', 'RAID ON ' + placeUp(last.planet_id), last.live && they ? 'trouble' : '', [tone ? kw(word, tone) : word, ore ? ' \u00b7 ' + ore : '', last.updated_ms ? ' \u00b7 ' + K.ago(Number(last.updated_ms)).toLowerCase() + ' ago' : ''], last.live && they ? null : ['VIEW', () => Shell.map(last.planet_id), 'Watch ' + placeUp(last.planet_id)]);
         q.dataset.last = last.planet_id; q.dataset.outcome = word; out.push(q);
       }
       const hp = rival(pid) && (card(pid) || {}).planet_id;
       if (PLANET.test(hp || '')) {
         await Promise.all([refsFor([hp]).catch(() => {}), K.places.need([hp]).catch(() => {})]);
         const shield = Number((card(hp) || {}).shield), known1 = card(hp) && card(hp).shield != null && Number.isFinite(shield), down = known1 && shield <= 0;
-        const q = nowRow('space', placeUp(hp), 'rival', ['home', known1 ? (down ? ' \u00b7 shield down' : ' \u00b7 shield ' + K.num(shield)) : ''], down && window.ObjPages && window.ObjPages.raidTicket ? ['RAID', () => window.ObjPages.raidTicket(null, hp), 'Raid ' + placeUp(hp)] : ['VIEW', () => Shell.map(hp), 'Watch ' + placeUp(hp)]);
+        const q = nowRow('planet', placeUp(hp), 'rival', ['home', known1 ? (down ? ' \u00b7 shield down' : ' \u00b7 shield ' + K.num(shield)) : ''], down && window.ObjPages && window.ObjPages.raidTicket ? ['RAID', () => window.ObjPages.raidTicket(null, hp), 'Raid ' + placeUp(hp)] : ['VIEW', () => Shell.map(hp), 'Watch ' + placeUp(hp)]);
         q.firstChild.replaceWith(planet(hp, 24)); q.dataset.home = hp; out.push(q);
       }
       return out;

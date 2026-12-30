@@ -286,7 +286,7 @@ console.log('— the verdict: Stopped only');
   await until(() => strip(v.d) && chip(v.d, 'system'));
   const sys = chip(v.d, 'system');
   check('Stopped leads the strip, amber, with the game\'s attention icon: `System stopped · signer link`', chips(v.d)[0] === 'system' && words(sys) === 'System stopped · signer link'
-    && sys.getAttribute('data-state') === 'amber' && !!sys.querySelector('i.sui-icon.sui-icon-md.sui-icon-attention') && !!sys.querySelector('.sui-text-warning'));
+    && sys.getAttribute('data-state') === 'amber' && !!sys.querySelector('i.sui-icon.sui-icon-md.icon-attention') && !!sys.querySelector('.sui-text-warning'));
   check('…named `System stopped, signer link, open Network diagnostics`', sys.getAttribute('aria-label') === 'System stopped, signer link, open Network diagnostics', sys.getAttribute('aria-label'));
   sys.click();
   await tick();

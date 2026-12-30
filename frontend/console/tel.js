@@ -21,12 +21,19 @@
 
   /* ── Art ─────────────────────────────────────────────────────────────── */
   const ART = '../img/';
-  /* The console's icon names said with the game's colour icons. */
-  const ICON = { 'fleet-tile': 'deployed-structs', deploy: 'deployed-structs', move: 'deployed-structs', fleet: 'deployed-structs', 'cmd-post': 'objectives', 'planetary-shield': 'shield-health', shield: 'shield-health', raid: 'attacker', 'smart-weapon': 'attacker', detected: 'objectives',
-    member: 'players', phone: 'players', planet: 'local', transfers: 'energy', beacon: 'energy', unpowered: 'energy-insufficient', computer: 'codex', 'combat-log': 'codex', refine: 'codex', alert: 'attention', info: 'codex', send: 'alpha-matter', 'send-alpha': 'alpha-matter', defend: 'defended', profile: 'codex', time: 'local' };
-  const iconName = n => ICON[n] || n;
+  /* The game draws two kinds of icon. A PICTURE stands beside an amount or a count (power, Alpha, ore, players, structs)
+     or says which ambit or whether a struct has power; everything else (an act, a place, a kind of thing) is a glyph of the icon font, in the colour of
+     the words it stands with. */
+  const PICTURES = new Set('energy energy-insufficient alpha-matter alpha-ore undiscovered-ore players deployed-structs no-power space air land water'.split(' '));
   function img(src, cls) { const i = el('img', cls); i.alt = ''; i.src = ART + src; return i; }
-  function icon(name, cls) { return name === 'guild' ? img('journal/guild-icon.png', cls || 'tel-icon') : img('sui/icon/icon-' + iconName(name) + '.png', cls || 'tel-icon'); }
+  /* size: sm (16px) or md (24px), the glyph's; a picture takes its box from where it stands. */
+  function icon(name, cls, size) {
+    const c = cls == null ? 'tel-icon' : cls;
+    if (PICTURES.has(name)) return img('sui/icon/icon-' + name + '.png', c);
+    const i = K.ic(name, size || (c === 'tel-art' ? 'md' : 'sm')); for (const x of c.split(' ')) if (x) i.classList.add(x);
+    i.classList.add('tel-glyph'); if (name === 'attention') i.classList.add('trouble');
+    return i;
+  }
   const mark = () => { const h = el('span', 'hash'); h.setAttribute('aria-hidden', 'true'); return h; };
 
   /* A portrait on the device's own screen: the player's layers without their background. */
@@ -38,7 +45,7 @@
       try { P.fillPortrait(s, typeof given === 'string' ? given : JSON.stringify(given), () => { const i = el('img'); i.alt = ''; i.onerror = () => i.remove(); return i; }, '../'); } catch (e) { s.replaceChildren(); }
       for (const i of [...s.querySelectorAll('.pfp-layer-background')]) i.remove();
     }
-    if (!s.childNodes.length) { s.classList.add('nobody'); s.append(icon('players', '')); }
+    if (!s.childNodes.length) { s.classList.add('nobody'); s.append(icon('member', '', size >= 96 ? 'xl' : size >= 32 || !size ? 'md' : 'sm')); }
     return s;
   }
   /* A planet's scene, from the map's own tiles: its sky, its horizon and its water or land are its id's, so a planet
@@ -148,7 +155,7 @@
     c.title = label; if (on) c.setAttribute('aria-current', 'true');
     return c;
   }
-  const menuMark = (label, act, glyph) => { const m = press(el('a', 'tel-menu', glyph || '\u2630'), label, act); m.title = label; return m; };
+  const menuMark = (label, act, glyph) => { const m = press(put(el('a', 'tel-menu'), icon(glyph || 'menu', '')), label, act); m.title = label; return m; };
   const badge = c => el('span', 'tel-count' + (c === '@' ? ' at' : c === '!' ? ' trouble' : ''), String(c));
   const tag = t => el('span', 'tel-tag', t);
   const meta = (t, tone) => el('span', 'tel-meta' + (tone ? ' ' + tone : ''), t);
@@ -160,7 +167,7 @@
   const words = (...kids) => put(el('span', 'tel-body'), ...kids);
 
   /* ── Lines of the log ────────────────────────────────────────────────── */
-  const PLAY = { join: 'guild', raid: 'attention', claim: 'attention', defend: 'defended', hash: 'codex', power: 'energy-insufficient', covered: 'energy', send: 'alpha-matter', act: 'codex', built: 'deployed-structs', proof: 'codex', note: 'local' };
+  const PLAY = { join: 'guild', raid: 'raid', claim: 'raid', defend: 'defend', hash: 'computer', power: 'unpowered', covered: 'transfers', send: 'send-alpha', act: 'combat-log', built: 'deploy', proof: 'computer', note: 'info' };
   /* What the game did, said in the room. parts: [text, 'n' | 'o' | 'v' | 't', tone] — a person, an object, words, a time. */
   function play(kind, parts, act) {
     const said = el('span', 'said'), n = el('div', 'tel-play'); let when = '', first = true;
@@ -178,7 +185,7 @@
     }
     const last = said.lastChild; if (last && last.nodeType === 3) last.nodeValue = last.nodeValue.replace(/\s+$/, '');
     if (!/[.!?\u2026]$/.test(said.textContent)) put(said, '.');
-    put(n, icon(PLAY[kind] || 'codex', 'ico'), act ? put(el('span', 'saidrow'), said, act) : said, meta(when));
+    put(n, icon(PLAY[kind] || 'combat-log', 'ico'), act ? put(el('span', 'saidrow'), said, act) : said, meta(when));
     n.dataset.play = kind; n.setAttribute('role', 'note');
     return n;
   }
@@ -201,7 +208,7 @@
   /* A floating layer: a small device of its own. bar: its title; close: its ✕. */
   function float(cls, bar, close, ...kids) {
     const f = el('div', 'tel-float ' + (cls || '')), scr = box('scr', ...kids);
-    put(f, bar ? put(el('div', 'fbar'), title(bar), close ? put(el('span', 'end'), menuMark('Close', close, '\u2715')) : null) : null, scr);
+    put(f, bar ? put(el('div', 'fbar'), title(bar), close ? put(el('span', 'end'), menuMark('Close', close, 'close')) : null) : null, scr);
     f.scr = scr;
     return f;
   }
@@ -276,7 +283,7 @@
       gs.filter(g => g && g.length).forEach((g, i) => {
         if (i || o.head) f.scr.append(el('div', 'sep'));
         for (const [ic, text, act, tone, note, said] of g) {
-          const r = press(put(el('a', 'item'), ic && ic.nodeType ? ic : icon(ic || 'codex'), el('span', 'tel-name' + (tone ? ' ' + tone : ''), text), note ? meta(note) : null), said || text, () => { me.close(true); act(); });
+          const r = press(put(el('a', 'item'), ic && ic.nodeType ? ic : icon(ic || 'info'), el('span', 'tel-name' + (tone ? ' ' + tone : ''), text), note ? meta(note) : null), said || text, () => { me.close(true); act(); });
           r.setAttribute('role', 'menuitem'); r.dataset.act = String(text).toLowerCase(); f.scr.append(r);
         }
       });

@@ -380,7 +380,8 @@
       var row = map.querySelector('.rv-amb[data-ambit="' + ambit + '"]');
       if (!host || !row) return;
       var open = !!moreOpen[key];
-      var b = el('div', 'rv-more slot more' + (open ? ' open' : ''), open ? '▴' : '+' + list.length);
+      var b = el('div', 'rv-more slot more' + (open ? ' open' : ''), open ? null : '+' + list.length);
+      if (open) { var up = b.appendChild(el('i', 'sui-icon sui-icon-sm icon-caret-up')); up.setAttribute('aria-hidden', 'true'); }
       b.setAttribute('data-more', key);
       b.setAttribute('role', 'gridcell');
       b.setAttribute('aria-expanded', open ? 'true' : 'false');

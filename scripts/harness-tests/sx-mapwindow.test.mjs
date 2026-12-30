@@ -168,7 +168,7 @@ check('the app points an open window at a struct', told.some(t => t[0] === 'show
 await press(w, 'Battle log');
 check('LOG opens the drawer at the foot; the ticker and the bars under it wait', !drawer(w).hidden && drawer(w).classList.contains('mw-drawer-log') && $(w, '#mw').classList.contains('mw-foot-covered') && control(w, 'Battle log').getAttribute('aria-pressed') === 'true');
 check('…its rows say who by name and what as state, in capitals: a raid lost carries the alert icon, an arrival the icon of its kind', /BATTLE LOG · 2 .* 09:10 KESTREL · RAID ON YOU · RAIDER WON · SHIELD BROKEN, ORE TAKEN · 173 ORE 09:02 KESTREL · FLEET ARRIVED$/.test(words(w, drawer(w)))
-  && $$(w, '.mw-log-row .sui-icon').length === 2 && !!$(w, '.mw-log-row[data-kind="raid_status"][data-alert] .sui-icon-attention') && !!$(w, '.mw-log-row[data-kind="fleet_arrive"]:not([data-alert]) .icon-incoming'), words(w, drawer(w)));
+  && $$(w, '.mw-log-row .sui-icon').length === 2 && !!$(w, '.mw-log-row[data-kind="raid_status"][data-alert] .icon-attention') && !!$(w, '.mw-log-row[data-kind="fleet_arrive"]:not([data-alert]) .icon-incoming'), words(w, drawer(w)));
 check('…the log is a log: its rows inside role=log, every icon unread, the line as the app wrote it (ids and all) in the title', $(w, '.mw-drawer [role="log"]').getAttribute('aria-label') === 'Battle log' && $$(w, '.mw-log-row').every(r => r.parentElement.getAttribute('role') === 'log')
   && $$(w, '.mw-log-row i').every(i => i.getAttribute('aria-hidden') === 'true') && $(w, '.mw-log-row[data-kind="fleet_arrive"]').title === '1-88 · fleet 9-88 arrived (onStation)' && !/9-88|1-88|2-223/.test(words(w, drawer(w))));
 await press(w, 'Close the battle log');
@@ -240,7 +240,7 @@ await press(w, 'Battle log');
 check('one drawer at a time: the log takes the messages\' place', drawer(w).classList.contains('mw-drawer-log') && !drawer(w).classList.contains('mw-drawer-messages'));
 check('the log: time, the game\'s icon for what happened, the side by colour', /11:24 KESTREL · BATTLESHIP → ORE EXTRACTOR · BALLISTIC · 3 DMG · ORE EXTRACTOR DESTROYED 11:23 TERN · STARFIGHTER → BATTLESHIP · SMART · 1 DMG · COUNTERED 1 /.test(words(w, drawer(w))) && !!$(w, '.mw-log-row .sui-icon-destroyed') && !!$(w, '.mw-log-row .sui-icon-counter-attack')
   && $$(w, '.mw-log-row .sui-text-destructive').some(n => n.textContent === 'KESTREL') && $$(w, '.mw-log-row .sui-text-primary').some(n => n.textContent === 'TERN'), words(w, drawer(w)));
-check('…a raid under way on a guild-mate is an alert; a plain hit is not', !!$(w, '.mw-log-row[data-kind="raid_status"][data-alert] .sui-icon-attention') && $$(w, '.mw-log-row[data-kind="struct_attack"]').filter(r => r.dataset.alert).length === 1
+check('…a raid under way on a guild-mate is an alert; a plain hit is not', !!$(w, '.mw-log-row[data-kind="raid_status"][data-alert] .icon-attention') && $$(w, '.mw-log-row[data-kind="struct_attack"]').filter(r => r.dataset.alert).length === 1
   && !/5-7\d\d|9-88/.test(words(w, drawer(w))), words(w, drawer(w)));
 check('no fleet is sent from this window: it may not sign, and has asked for nothing it may not', GATED(w).length === 0 && ticket(w).hidden && !calls(w, 'terminal_fleet_move').length);
 
@@ -521,8 +521,8 @@ await press(w, 'Battle log');
   check('…power lost is an alert of its own kind; a struct that is not on the map is said by its id alone', said(of('struct_status')[0]) === '12:09 LORRAINE-HAMILTON · ORE EXTRACTOR · BUILT · OFFLINE' && of('struct_status')[0].dataset.alert === '1' && icon(of('struct_status')[0]) === 'icon-unpowered'
     && said(of('struct_status')[2]) === '11:54 LORRAINE-HAMILTON · STRUCT 5-99999 · BUILDING', said(of('struct_status')[2]));
   check('a shield change is figures: SHIELD 225 → 275 · +50', said(of('shield_change')[1]) === '12:00 SHIELD 225 → 275 · +50' && said(of('shield_change')[0]) === '12:08 SHIELD 275 → 200 · -75', said(of('shield_change')[1]));
-  check('the alert icon stands only on what is hostile or wrong: the shield that fell, the planet that became raidable', rows.filter(r => r.querySelector('.sui-icon-attention')).map(r => r.dataset.kind).join() === 'shield_change,block_raid_start'
-    && icon(of('shield_change')[0]) === 'sui-icon-attention' && icon(of('shield_change')[1]) === 'icon-planetary-shield' && said(of('block_raid_start')[0]) === '12:08 LORRAINE-HAMILTON\'S PLANET · RAIDABLE', rows.filter(r => r.querySelector('.sui-icon-attention')).map(r => r.dataset.kind).join());
+  check('the alert icon stands only on what is hostile or wrong: the shield that fell, the planet that became raidable', rows.filter(r => r.querySelector('.icon-attention')).map(r => r.dataset.kind).join() === 'shield_change,block_raid_start'
+    && icon(of('shield_change')[0]) === 'icon-attention' && icon(of('shield_change')[1]) === 'icon-planetary-shield' && said(of('block_raid_start')[0]) === '12:08 LORRAINE-HAMILTON\'S PLANET · RAIDABLE', rows.filter(r => r.querySelector('.icon-attention')).map(r => r.dataset.kind).join());
   check('…every routine row has the icon of its kind, or none', icon(of('struct_block_ore_mine_start')[0]) === 'icon-mine' && icon(of('struct_block_ore_refine_start')[0]) === 'icon-refine' && icon(of('struct_status')[1]) === 'icon-okay'
     && icon(of('struct_block_build_start')[0]) === 'icon-deploy' && icon(of('struct_move')[0]) === 'icon-move' && icon(of('struct_defense_add')[0]) === 'sui-icon-defending' && icon(of('struct_health')[0]) === 'icon-dmg' && icon(of('alpha_refine')[0]) === ''
     && rows.filter(r => r.dataset.alert).map(r => r.dataset.kind).join() === 'struct_attack,struct_status,shield_change,block_raid_start', rows.map(r => r.dataset.kind + ':' + icon(r)).join(' '));

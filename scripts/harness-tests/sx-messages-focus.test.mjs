@@ -65,7 +65,7 @@ const tickets = w => $$(w, '#sx-root .sx-float');
 
   await click(w, pinAct(w, 'fold'), 60);
   const one = pin(w);
-  check('▴ folds it to one line under the raid\'s own name, its RESPOND still there, the keys still on the fold', one.classList.contains('fold') && !one.querySelector('.type') && /^RAID ON DOCKSIDE ?Kestrel · your fleet is away ?3:\d\d ?RESPOND ?▾$/.test(words(one)) && w.document.activeElement === pinAct(w, 'fold'), words(one));
+  check('▴ folds it to one line under the raid\'s own name, its RESPOND still there, the keys still on the fold', one.classList.contains('fold') && !one.querySelector('.type') && /^RAID ON DOCKSIDE ?Kestrel · your fleet is away ?3:\d\d ?RESPOND$/.test(words(one)) && !!one.querySelector('.tel-menu i.icon-caret-down') && w.document.activeElement === pinAct(w, 'fold'), words(one));
   await click(w, pinAct(w, 'fold'), 60);
   check('…and back', !!pin(w).querySelector('.type') && !pin(w).classList.contains('fold'));
   await click(w, pinAct(w, 'see-rally'), 80);

@@ -13,7 +13,7 @@
     const st = hub.known ? presenceOf(pid) : null, home = (hub.me && hub.me.guild_id) || '', ours = card.guild_id && home ? card.guild_id === home : !!tag && !!(hub.net && hub.net.tag) && K.up(tag) === K.up(hub.net.tag);
     return [{ you: 'You', rival: 'Rival', mate: 'Guild-mate' }[side] || '', side === 'rival' && ours ? 'your guild' : side !== 'mate' && side !== 'you' && tag && !C.hidden() ? tag : '', st === 'here' ? 'on the line' : st === 'away' ? 'away' : ''].filter(Boolean).join(' \u00b7 ') || (C.hidden() || knownName(pid) === pid ? 'Player' : 'Player ' + pid);
   }
-  const ROW_ICON = { dm: 'players', profile: 'codex', planet: 'space', fleet: 'deployed-structs', send: 'alpha-matter', kick: 'attention', ban: 'attention', invite: 'players' };
+  const ROW_ICON = { dm: 'reply', profile: 'member', planet: 'planet', fleet: 'fleet-tile', send: 'send-alpha', kick: 'close', ban: 'blocked', invite: 'guild' };
   /* What can be done about a person, at their name. room: the conversation it stands in. */
   function personMenu(anchor, pid, text, room) {
     let m = null;
@@ -42,16 +42,16 @@
   }
 
   /* A person's readings, as their card gives them: the game's icon and the figure. */
-  const READ = [[/alpha/i, 'alpha-matter', 'alpha'], [/power|energy|load/i, 'energy', 'power'], [/planet|home/i, 'space', 'home'], [/fleet/i, 'deployed-structs', 'fleet'], [/guild/i, 'players', 'guild'], [/rank/i, 'codex', 'rank'], [/shield/i, 'shield-health', 'shield'], [/ore/i, 'alpha-ore', 'ore'], [/struct/i, 'deployed-structs', 'structs']];
+  const READ = [[/alpha/i, 'alpha-matter', 'alpha'], [/power|energy|load/i, 'energy', 'power'], [/planet|home/i, 'planet', 'home'], [/fleet/i, 'fleet-tile', 'fleet'], [/guild/i, 'guild', 'guild'], [/rank/i, 'stats', 'rank'], [/shield/i, 'planetary-shield', 'shield'], [/ore/i, 'alpha-ore', 'ore'], [/struct/i, 'deployed-structs', 'structs']];
   function readings(card, pid) {
     const out = [];
     const planet = card && /^2-\d{1,9}$/.test(card.planet_id || '') ? card.planet_id : '', fleet = card && /^9-\d{1,9}$/.test(card.fleet_id || '') ? card.fleet_id : '', fc = fleet && (hub.refs.get(fleet) || {}).card;
-    if (planet) out.push(irow('space', T.placeUp(planet), 'home'));
-    if (fc) out.push(irow('deployed-structs', fc.away && fc.location ? 'AT ' + T.placeUp(fc.location) : 'ON STATION', 'fleet', fc.away && sideOf(pid) === 'you' ? 'trouble' : ''));
+    if (planet) out.push(irow('planet', T.placeUp(planet), 'home'));
+    if (fc) out.push(irow('fleet-tile', fc.away && fc.location ? 'AT ' + T.placeUp(fc.location) : 'ON STATION', 'fleet', fc.away && sideOf(pid) === 'you' ? 'trouble' : ''));
     for (const r of (card && card.rows) || []) {
       const label = String((r && (r.label || r.k || r[0])) || ''), state = String((r && r.state) || ''), v = String((r && (r.value || r.v || r[1])) || '') || state;
       if (!v || /planet|fleet/i.test(label)) continue;
-      const hit = READ.find(x => x[0].test(label)) || READ.find(x => x[0].test(v)) || [null, 'codex', label.toLowerCase()];
+      const hit = READ.find(x => x[0].test(label)) || READ.find(x => x[0].test(v)) || [null, 'info', label.toLowerCase()];
       out.push(irow(hit[1], K.gramsIn(v), hit[2], /short|offline/i.test(state || v) ? 'trouble' : ''));
       if (state && state !== v) out.push(irow('energy-insufficient', K.up(state), '', 'trouble'));
     }

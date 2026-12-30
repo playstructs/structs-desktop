@@ -79,7 +79,6 @@ html.sx-menu-only { --sx-size: 1; }
 .sx-nav-icon { gap: 2px; }
 .sx-nav-icon.sx-on { background: var(--surface-player-highlight); }
 .sx-alerts { color: var(--text-warning); }
-.sx-alerts .sui-icon-attention { width: 24px; height: 24px; margin: -4px 0; }
 
 /* Floating panels: needs-you, a dossier, a preview, the menu. */
 .sx-float { position: absolute; z-index: 5; }

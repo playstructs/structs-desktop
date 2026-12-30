@@ -57,7 +57,7 @@
     { key: 'def', label: 'Defense', title: 'Defender', icon: 'icon-defend', rows: [
       { key: 'raids_repelled', name: 'Raids repelled', short: 'Repelled', icon: 'sui-icon-defended' },
       { key: 'damage_blocked', name: 'Damage blocked by defenders', short: 'Blocked', icon: 'sui-icon-defender-block', ladder: 'damage' },
-      { key: 'damage_absorbed', name: 'Damage absorbed by armour', short: 'Absorbed', icon: 'sui-icon-armour', ladder: 'damage' },
+      { key: 'damage_absorbed', name: 'Damage absorbed by armour', short: 'Absorbed', icon: 'icon-armour', ladder: 'damage' },
       { key: 'evaded_jam', name: 'Damage evaded by signal jamming', short: 'Jammed', icon: 'icon-signal-jam', ladder: 'damage' },
       { key: 'evaded_stealth', name: 'Damage evaded by stealth', short: 'Unseen', icon: 'icon-stealth', ladder: 'damage' },
       { key: 'evaded_other', name: 'Damage evaded otherwise', short: 'Evaded', icon: 'sui-icon-deflector-shield', ladder: 'damage' },
@@ -85,7 +85,7 @@
     { key: 'feat_dry_well', name: 'Won a raid that took nothing', short: 'Dry well', icon: 'icon-undiscovered-ore', ladder: 'feat', times: true },
     { key: 'feat_double_tap', name: 'Killed a Command Ship twice on one planet', short: 'Double tap', icon: 'icon-cmd-post', ladder: 'feat', times: true },
     { key: 'feat_payback', name: 'Beat a player who beat you', short: 'Payback', icon: 'sui-icon-enemy-indicator', ladder: 'feat', times: true },
-    { key: 'armour_piercer', name: 'Pierced ablative armour', short: 'Piercer', icon: 'sui-icon-armour', ladder: 'feat' },
+    { key: 'armour_piercer', name: 'Pierced ablative armour', short: 'Piercer', icon: 'icon-armour', ladder: 'feat' },
   ];
   /* Losses are what was done TO the player. They are not awards: no tier, no pips, not counted. */
   const LOSSES = [

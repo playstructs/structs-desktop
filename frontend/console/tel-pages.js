@@ -102,7 +102,7 @@
           await S.commsSend({ guildId: guild, roomId: id, userId: net.user_id, body }); if (alive()) win.go('#comms/' + enc(guild) + '/' + enc(id));
         }, { act: 'send', busy: 'Transmitting' });
         msg.field.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go.key.key.click(); } });
-        fill(side, T.sec('To', to.length), ...to.map((p, i) => put(el('div', 'tel-here'), face(p.player_id, p.pfp_attrs, 24), T.cutName(names[i], T.personTone(p.player_id)), T.menuMark('Remove ' + names[i], () => { to.splice(i, 1); show(); draft(); }, '\u2715'))), box('pad', to.length > 1 ? gn : null, msg, put(el('div', 'acts'), go.status, go.key)));
+        fill(side, T.sec('To', to.length), ...to.map((p, i) => put(el('div', 'tel-here'), face(p.player_id, p.pfp_attrs, 24), T.cutName(names[i], T.personTone(p.player_id)), T.menuMark('Remove ' + names[i], () => { to.splice(i, 1); show(); draft(); }, 'close'))), box('pad', to.length > 1 ? gn : null, msg, put(el('div', 'acts'), go.status, go.key)));
       }
       draft(); search(''); find.field.focus();
     }

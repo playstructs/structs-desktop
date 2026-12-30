@@ -274,7 +274,11 @@ The real vocabulary:
 
 - **Icons: use the game's own, never emoji.** Two systems — glyph icons from the
   icon font (`icon-*`, e.g. `icon-phone`, `icon-send-alpha`) and sprite icons.
-  Verify one exists before using it:
+  **Which one:** a sprite only beside an amount or a count (Alpha, ore, energy,
+  players, deployed structs), for an ambit, or as a struct's status badge on
+  the map. Everything else (an act, a place, a document, close, menu) is the
+  font, in the colour of the words it stands with. Never a typed ☰ ✕ ▾.
+  `icons.test.mjs` holds the windows to this. Verify one exists before using it:
   `grep -c "\.icon-name\b" frontend/css/structicons.css`.
 
 - **Struct art is `img/structs/<type>/<type>-struct-base.png`**, portraits are

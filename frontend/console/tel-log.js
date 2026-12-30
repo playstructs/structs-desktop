@@ -131,7 +131,7 @@
       if (alive()) draw();
     }
     const keyWord = k => K.up(String(k || '').replace(/^:|:$/g, ''));
-    const reactArt = k => { const n = String(k || '').replace(/^:|:$/g, ''); return /^:.+:$/.test(k) && ICONS.has(n) ? icon({ okay: 'defended', blocked: 'defender-block', detected: 'objectives', alert: 'attention', mine: 'undiscovered-ore', wreckage: 'destroyed' }[n] || n, '') : el('span', 'glyph', k); };
+    const reactArt = k => { const n = String(k || '').replace(/^:|:$/g, ''); return /^:.+:$/.test(k) && ICONS.has(n) ? icon(n, '') : el('span', 'glyph', k); };
     function reactMenu(anchor, m) {
       const f = T.float('tel-react-pick'), row = el('div', 'tel-reacts');
       for (const k of QUICK) { const on = (m.reactions || []).some(r => r.key === k && r.mine), b = T.press(put(el('a', 'item tel-react' + (on ? ' mine' : '')), reactArt(k)), 'React ' + keyWord(k), () => { pop.close(true); react(m, k, !on); }); b.title = keyWord(k); row.append(b); }
@@ -145,13 +145,13 @@
     }
     function msgMenu(anchor, m) {
       const mine = m.self, talk = [], keep = [], end = [];
-      if (joined()) talk.push(['local', 'REPLY', () => startReply(m)]);
-      if (joined() && !o.thread && o.onThread) talk.push(['players', 'OPEN THREAD', () => o.onThread(m)]);
-      if (joined()) talk.push(['attention', 'REACT', () => reactMenu(anchor, m)]);
-      if (room && room.can_pin_messages === true) { const on = (room.pinned || []).includes(m.event_id); keep.push(['objectives', on ? 'UNPIN' : 'PIN', () => moderate(m, on ? 'unpin' : 'pin')]); }
-      if (mine && ['text', 'emote'].includes(m.kind)) keep.push(['codex', 'EDIT', () => { editing = m; reply = null; comp.field.value = m.body; comp.setChip('EDITING', m.sender_name, m.body, () => { editing = null; comp.field.value = ''; comp.setChip(); }); comp.field.focus(); }]);
-      keep.push(['codex', 'COPY WORDS', () => { try { navigator.clipboard.writeText(String(m.body || '')); } catch (e) { /* no clipboard */ } }]);
-      if (mine || (room && room.can_redact_others === true)) end.push(['destroyed', 'DELETE', () => Shell.ticket({ title: 'Delete message', verb: 'DELETE', tone: 'destructive', rows: [['from', whoOf(m)], ['sent', when(m.ts)], ['in', roomName(room)]], note: String(m.body).slice(0, 120),
+      if (joined()) talk.push(['reply', 'REPLY', () => startReply(m)]);
+      if (joined() && !o.thread && o.onThread) talk.push(['combat-log', 'OPEN THREAD', () => o.onThread(m)]);
+      if (joined()) talk.push(['add', 'REACT', () => reactMenu(anchor, m)]);
+      if (room && room.can_pin_messages === true) { const on = (room.pinned || []).includes(m.event_id); keep.push(['beacon', on ? 'UNPIN' : 'PIN', () => moderate(m, on ? 'unpin' : 'pin')]); }
+      if (mine && ['text', 'emote'].includes(m.kind)) keep.push(['edit', 'EDIT', () => { editing = m; reply = null; comp.field.value = m.body; comp.setChip('EDITING', m.sender_name, m.body, () => { editing = null; comp.field.value = ''; comp.setChip(); }); comp.field.focus(); }]);
+      keep.push(['copy', 'COPY WORDS', () => { try { navigator.clipboard.writeText(String(m.body || '')); } catch (e) { /* no clipboard */ } }]);
+      if (mine || (room && room.can_redact_others === true)) end.push(['close', 'DELETE', () => Shell.ticket({ title: 'Delete message', verb: 'DELETE', tone: 'destructive', rows: [['from', whoOf(m)], ['sent', when(m.ts)], ['in', roomName(room)]], note: String(m.body).slice(0, 120),
         sign: () => S.commsModerate({ action: 'remove', guildId: guild, roomId: room.room_id, userId: actor, eventId: m.event_id, sender: m.sender, current: alive }) }).then(ok => { if (ok && alive()) { m.kind = 'notice'; m.body = 'message removed'; m.gone = true; draw(); } }), 'trouble']);
       T.menu(anchor, [talk, keep, end], { end: true, label: 'Message from ' + whoOf(m), onClose: () => anchor.closest('.tel-msg') && anchor.closest('.tel-msg').classList.remove('held') });
       const row = anchor.closest('.tel-msg'); if (row && T.menuOpen()) row.classList.add('held');
@@ -159,7 +159,7 @@
     function tools(m) {
       if (m.local || !String(m.event_id).startsWith('$') || !room) return null;
       const tool = (kid, label, act) => { const a = T.press(put(el('a'), kid), label, () => act(a)); a.title = label; return a; };
-      return put(el('div', 'tel-tools'), joined() ? tool(icon('attention', ''), 'React', a => reactMenu(a, m)) : null, joined() ? tool(el('span', '', '\u21a9'), 'Reply', () => startReply(m)) : null, tool(el('span', '', '\u2630'), 'More', a => msgMenu(a, m)));
+      return put(el('div', 'tel-tools'), joined() ? tool(icon('add', ''), 'React', a => reactMenu(a, m)) : null, joined() ? tool(icon('reply', ''), 'Reply', () => startReply(m)) : null, tool(icon('menu', ''), 'More', a => msgMenu(a, m)));
     }
     function reactions(m) {
       const rs = m.reactions || [];
@@ -177,7 +177,7 @@
           const i = el('img', 'tel-image'); i.alt = 'Image from ' + (whoOf(m) || 'a player'); i.src = r.data_url; m.shown = i; fill(slot, i);
         } catch (e) { if (alive()) fill(slot, el('span', 'trouble', say(e))); }
       }, { label: 'Show the image from ' + (whoOf(m) || 'a player') });
-      return fill(slot, m.shown || put(el('div', 'tel-file'), icon('codex'), el('span', 'tel-fig', 'IMAGE' + (kind ? ' \u00b7 ' + kind : '')), show));
+      return fill(slot, m.shown || put(el('div', 'tel-file'), icon('document'), el('span', 'tel-fig', 'IMAGE' + (kind ? ' \u00b7 ' + kind : '')), show));
     }
 
     /* ── One line ─────────────────────────────────────────────────────────── */
@@ -257,7 +257,7 @@
       const cmd = c => T.press(put(el('a', 'cmd'), put(el('span', 'c'), el('span', 'tel-fig press', c.c), c.arg ? el('span', 'arg', ' ' + c.arg.toLowerCase()) : null), el('span', 'say', c.say)), c.c + ' ' + c.say, () => { comp.field.value = c.c + (c.arg ? ' ' : ''); comp.field.dispatchEvent(new Event('input', { bubbles: true })); comp.field.focus(); });
       const col = (label, ...kids) => put(el('div', 'col'), el('div', 'tel-sec', label), ...kids);
       const keys = [['\u2318K', 'Find a channel'], ['ALT \u2191 \u2193', 'Channel up or down'], ['ALT SHIFT \u2193', 'Next unread channel'], ['ESC', 'Close, then mark read']].map(([k, s]) => put(el('div', 'cmd'), el('span', 'c', k), el('span', 'say', s)));
-      return put(f, put(el('div', 'top'), T.title('Commands'), meta('Only you see this'), menuMark('Close the command list', () => { notes.splice(notes.indexOf(m), 1); draw(); }, '\u2715')), put(el('div', 'cols'), ...[...groups].map(([g, cs]) => col(g, ...cs.map(cmd))), col('KEYS', ...keys)));
+      return put(f, put(el('div', 'top'), T.title('Commands'), meta('Only you see this'), menuMark('Close the command list', () => { notes.splice(notes.indexOf(m), 1); draw(); }, 'close')), put(el('div', 'cols'), ...[...groups].map(([g, cs]) => col(g, ...cs.map(cmd))), col('KEYS', ...keys)));
     }
 
     /* ── Folds: what a room does without anyone speaking is one line ───────── */
@@ -360,7 +360,7 @@
       const status = el('span'), go = verb('TELL ' + roomName(room), () => { T.off(go); Promise.resolve().then(tell).then(() => { tellSlot.replaceChildren(); delete tellSlot.dataset.key; paintTell(); }, e => { T.off(go, false); fill(status, meta(say(e), 'trouble')); }); }, { act: 'tell' });
       const said0 = line.querySelector('.said'), art = line.querySelector('.ico');
       tellSlot.dataset.key = k;
-      return put(el('div', 'tel-tell'), art, put(el('span', 'what'), said0, status), go, menuMark('Let it go', () => { let0(); tellSlot.replaceChildren(); delete tellSlot.dataset.key; paintTell(); }, '\u2715'));
+      return put(el('div', 'tel-tell'), art, put(el('span', 'what'), said0, status), go, menuMark('Let it go', () => { let0(); tellSlot.replaceChildren(); delete tellSlot.dataset.key; paintTell(); }, 'close'));
     }
     let ask = 0;
     const shareHere = r => !!room && (room.section === 'local' || (room.section === 'direct' && [r.attacker, r.defender].includes(room.player_id)));

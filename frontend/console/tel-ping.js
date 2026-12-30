@@ -7,7 +7,7 @@
   const { ANY_ID, KIND_OF, PINGS, PING_KINDS, PLAYER_ID, hub, mineId, objectSaid, readRivals, recent, refTitle, refsFor, rival, rivals, roomName, say, sideOf, speaker } = window.Comms;
   const { el, put, fill, box, verb, key, icon, meta, name, words } = T;
 
-  const ART = { raid_warning: 'attention', need_power: 'energy-insufficient', cluster_call: 'codex', target: 'objectives', status: 'local' };
+  const ART = { raid_warning: 'attention', need_power: 'energy-insufficient', cluster_call: 'computer', target: 'range', status: 'info' };
   const TONE = { raid_warning: 'trouble', need_power: 'trouble', cluster_call: 'you', target: 'rival', status: '' };
   /* The call-outs whose subject can be picked; the others have only the one the app knows. */
   const PICKS = ['raid_warning', 'target', 'status'];
@@ -91,7 +91,7 @@
     function picker(kind, host) {
       const list = box('tel-list'), mineSeq = ++seq, live = () => mineSeq === seq && st && st.picking === kind && h.alive();
       const take = id => { if (!accepts(kind, id)) return; st.picks[kind] = id; st.picking = ''; st.focus = 'tile'; draw(); };
-      const row = (id, note) => { const c = card(id), r = T.press(put(el('div', 'tel-row'), PLAYER_ID.test(id) ? T.face(id, c && c.pfp_attrs, 24) : PLANET.test(id) ? T.planet(id, 24) : icon({ 9: 'fleet', 4: 'energy', 0: 'guild' }[id.split('-')[0]] || 'codex'), T.cutName(said(id), sideOf(id) === 'rival' ? 'rival' : ''), note ? meta(note) : null), 'Ping about ' + said(id), () => take(id)); r.dataset.pick = id; return r; };
+      const row = (id, note) => { const c = card(id), r = T.press(put(el('div', 'tel-row'), PLAYER_ID.test(id) ? T.face(id, c && c.pfp_attrs, 24) : PLANET.test(id) ? T.planet(id, 24) : icon({ 9: 'fleet-tile', 4: 'energy', 0: 'guild' }[id.split('-')[0]] || 'info'), T.cutName(said(id), sideOf(id) === 'rival' ? 'rival' : ''), note ? meta(note) : null), 'Ping about ' + said(id), () => take(id)); r.dataset.pick = id; return r; };
       const groups = gs => { const seen = new Set(), out = []; for (const [head, ids, note] of gs) { const fit = [...new Set(ids)].filter(id => accepts(kind, id) && !seen.has(id)); fit.forEach(id => seen.add(id)); if (fit.length) out.push(T.sec(head, null), ...fit.slice(0, 8).map(id => row(id, note))); } fill(list, ...(out.length ? out : [T.empty('', 'Nothing by that name.')])); };
       async function find(q) {
         const n = ++find.n, on = () => live() && n === find.n;
@@ -143,7 +143,7 @@
       const tiles = el('div', 'tel-tiles'); tiles.setAttribute('role', 'radiogroup'); tiles.setAttribute('aria-label', 'What you call out');
       for (const [n, k] of PING_KINDS.entries()) {
         const [ids, why] = subject(k), on = st.kind === k, shut = !ids.length && !PICKS.includes(k);
-        const t = T.press(put(el('div', 'tel-tile' + (on ? ' on' : '') + (TONE[k] ? ' ' + TONE[k] : '')), icon(ART[k], ''), name(PINGS[k][1], on ? TONE[k] : ''), shut ? meta(why) : null), PINGS[k][1] + (shut ? ': ' + why : ''), () => choose(k));
+        const t = T.press(put(el('div', 'tel-tile' + (on ? ' on' : '') + (TONE[k] ? ' ' + TONE[k] : '')), icon(ART[k], '', 'md'), name(PINGS[k][1], on ? TONE[k] : ''), shut ? meta(why) : null), PINGS[k][1] + (shut ? ': ' + why : ''), () => choose(k));
         t.setAttribute('role', 'radio'); t.setAttribute('aria-checked', String(on)); t.dataset.pingKind = k; t.title = shut ? why : ''; t.tabIndex = on || (!st.kind && !n) ? 0 : -1; if (shut) T.off(t);
         put(tiles, t);
       }

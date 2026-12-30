@@ -145,7 +145,7 @@ const NO_RAIDS = { mcp_raids: { raids: [] } };
 {
   const w = await win({ hash: room('guild') });
   check('the tab: the channel\'s name, its topic, how many are on the line (online, not away)', words(tab(w).querySelector('.tel-title')) === 'ORBITAL HYDRO' && words(tab(w).querySelector('.topic')) === 'Guild channel · 4 on the line', words(tab(w)));
-  check('its acts are verbs: PING · PEOPLE · ☰, no MAP on a channel that is about no planet', !!act(w, 'ping') && !!act(w, 'people') && !!act(w, 'more') && !act(w, 'map') && words(tab(w).querySelector('.acts')) === 'PINGPEOPLE☰', words(tab(w)));
+  check('its acts are verbs: PING · PEOPLE · ☰, no MAP on a channel that is about no planet', !!act(w, 'ping') && !!act(w, 'people') && !!act(w, 'more') && !act(w, 'map') && words(tab(w).querySelector('.acts')) === 'PINGPEOPLE' && !!act(w, 'more').querySelector('i.icon-menu'), words(tab(w)));
   await click(w, act(w, 'more'), 60);
   check('☰ opens the channel\'s menu, focus on its first row: MUTE, CHANNEL SETTINGS', act(w, 'more').getAttribute('aria-expanded') === 'true' && !!item(w, 'MUTE') && !!item(w, 'CHANNEL SETTINGS') && !item(w, 'UNMUTE') && w.document.activeElement === items(w)[0], items(w).map(words).join('|'));
   await click(w, item(w, 'MUTE'), 150);
@@ -230,7 +230,7 @@ const NO_RAIDS = { mcp_raids: { raids: [] } };
   const k = await win({ hash: '#comms/dm/1-88', ms: 450 });
   const p = pane(k);
   check('a rival\'s line: their name red on the tab, whose side they are, no PING; the raid on you is the bulletin\'s and is not said again', words(tab(k).querySelector('.tel-title')) === 'KESTREL' && tab(k).querySelector('.tel-title').classList.contains('rival') && words(tab(k).querySelector('.topic')) === 'Rival · CW' && !act(k, 'ping') && $(k, '.tel-pins').dataset.pin === '2-223', words(tab(k)));
-  check('…its acts: MAP (their planet) · PROFILE · ☰', words(tab(k).querySelector('.acts')) === 'MAPPROFILE☰' && /planet on the map/.test(act(k, 'map').getAttribute('aria-label')));
+  check('…its acts: MAP (their planet) · PROFILE · ☰', words(tab(k).querySelector('.acts')) === 'MAPPROFILE' && /planet on the map/.test(act(k, 'map').getAttribute('aria-label')));
   await click(k, act(k, 'more'), 60);
   check('…☰ has CHALLENGE, MUTE and the conversation\'s settings', !!item(k, 'CHALLENGE') && !!item(k, 'MUTE') && !!item(k, 'CONVERSATION SETTINGS'), items(k).map(words).join('|'));
   await press(k, k.document.activeElement, 'Escape');
@@ -265,7 +265,7 @@ const NO_RAIDS = { mcp_raids: { raids: [] } };
   const open = () => !!pane(w) && $(w, '.tel-window').classList.contains('with-panel');
   check('under 1400 wide the side screen starts shut and PEOPLE says how much is live', !open() && act(w, 'people').getAttribute('aria-pressed') === 'false' && /^PEOPLE · 2 LIVE$/.test(words(act(w, 'people'))), words(tab(w)));
   await click(w, act(w, 'people'), 200);
-  check('…PEOPLE opens it (pressed), under its own tab with ✕', open() && act(w, 'people').getAttribute('aria-pressed') === 'true' && words(pane(w).querySelector('.tel-tab')) === 'PEOPLE✕' && !!pane(w).querySelector('[aria-label="Close"]') && !!$(w, '.tel-panel [data-member="1-61"]'), words(pane(w)));
+  check('…PEOPLE opens it (pressed), under its own tab with ✕', open() && act(w, 'people').getAttribute('aria-pressed') === 'true' && words(pane(w).querySelector('.tel-tab')) === 'PEOPLE' && !!pane(w).querySelector('[aria-label="Close"]') && !!$(w, '.tel-panel [data-member="1-61"]'), words(pane(w)));
   await press(w, null, 'Escape');
   check('…Escape closes it while it lies over the conversation', !open() && act(w, 'people').getAttribute('aria-pressed') === 'false', words(pane(w)).slice(0, 60));
   if (!open()) await click(w, act(w, 'people'), 120);
@@ -280,9 +280,9 @@ const NO_RAIDS = { mcp_raids: { raids: [] } };
   check('at 1920 it stands beside the conversation from the start', !!pane(wide) && act(wide, 'people').getAttribute('aria-pressed') === 'true');
   /* A thread takes the side screen, and gives it back */
   await click(wide, $(wide, '[data-event="$g2"] .tel-replies .tel-verb'), 250);
-  check('a thread takes the side screen: its root, its replies, its own line, focused', words(pane(wide).querySelector('.tel-tab')) === 'THREAD✕' && !!pane(wide).querySelector('[data-event="$g2"]') && !!pane(wide).querySelector('[data-event="$t3"]') && wide.document.activeElement === pane(wide).querySelector('input[aria-label="Message"]'), words(pane(wide)).slice(0, 200));
+  check('a thread takes the side screen: its root, its replies, its own line, focused', words(pane(wide).querySelector('.tel-tab')) === 'THREAD' && !!pane(wide).querySelector('[data-event="$g2"]') && !!pane(wide).querySelector('[data-event="$t3"]') && wide.document.activeElement === pane(wide).querySelector('input[aria-label="Message"]'), words(pane(wide)).slice(0, 200));
   await press(wide, wide.document.activeElement, 'Escape', null, 200);
-  check('…Escape closes it, back to the people, the keys back on the conversation\'s line', words(pane(wide).querySelector('.tel-tab')) === 'PEOPLE✕' && wide.document.activeElement === field(wide), words(pane(wide)).slice(0, 80));
+  check('…Escape closes it, back to the people, the keys back on the conversation\'s line', words(pane(wide).querySelector('.tel-tab')) === 'PEOPLE' && wide.document.activeElement === field(wide), words(pane(wide)).slice(0, 80));
 }
 
 /* ── A raid on a planet: RESPOND in its channel when it is yours ────────── */

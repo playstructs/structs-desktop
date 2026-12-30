@@ -293,7 +293,7 @@ function apply(w, snap) {
   check('Enter opens the cell in flow, after the band\'s rows', row && row.parentNode.classList.contains('space')
     && row.querySelectorAll('[role=gridcell]').length === 2);
   const opened = d.querySelector('#rv-map .rv-more');
-  check('…the open cell reads ▴ and is expanded', text(opened) === '▴' && opened.getAttribute('aria-expanded') === 'true'
+  check('…the open cell shows the caret of the icon font and is expanded', text(opened) === '' && !!opened.querySelector('i.icon-caret-up') && opened.getAttribute('aria-expanded') === 'true'
     && /^Hide 2: Starfighter 5, Starfighter 6$/.test(opened.getAttribute('aria-label')));
   check('…each hidden slot keeps pips and sprite, with no number', row && row.querySelectorAll('.rv-seg').length === 6 && row.querySelectorAll('img').length === 2
     && !row.querySelector('.rv-ord'));

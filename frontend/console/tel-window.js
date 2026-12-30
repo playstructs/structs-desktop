@@ -79,7 +79,7 @@
     const joined = room && room.joined, shown = panelOn(), n = !pid && joined ? st.urgent : 0;
     const planet = obj && PLANET.test(obj) ? obj : obj && PLANET.test((card(obj) || {}).location || '') ? card(obj).location : pid && (card(pid) || {}).planet_id;
     const tog = verb(pid ? 'PROFILE' : 'PEOPLE' + (n && !shown ? ' \u00b7 ' + n + ' LIVE' : ''), () => { const k = pid ? 'person' : 'room'; st.panel[k] = !shown; try { localStorage.setItem('structs.console.tel-' + k, shown ? '0' : '1'); } catch (e) { /* private mode */ } panel(); head(); }, { act: 'people', on: shown });
-    const more = T.menuMark('Options for ' + text, () => T.menu(more, [[pid && T.personTone(pid) !== 'you' ? ['objectives', 'CHALLENGE', () => S.challengePlayer(pid).catch(e => Shell.say && Shell.say(say(e)))] : null, joined ? ['codex', room.muted ? 'UNMUTE' : 'MUTE', async () => { try { const r = await S.commsMute({ network: hub.net, roomId: room.room_id, before: !!room.muted, muted: !room.muted }); room.muted = r.muted; win.changed(); } catch (e) { if (Shell.say) Shell.say(say(e)); } }] : null, joined ? ['players', pid ? 'CONVERSATION SETTINGS' : 'CHANNEL SETTINGS', () => win.go(roomHash(room, 'manage'))] : null, ['codex', 'SEARCH MESSAGES', () => win.go('#comms/search')], ['local', density() === 'compact' ? 'COZY LINES' : 'COMPACT LINES', () => setDensity(density() === 'compact' ? 'cozy' : 'compact')]].filter(Boolean)], { end: true }));
+    const more = T.menuMark('Options for ' + text, () => T.menu(more, [[pid && T.personTone(pid) !== 'you' ? ['raid', 'CHALLENGE', () => S.challengePlayer(pid).catch(e => Shell.say && Shell.say(say(e)))] : null, joined ? [room.muted ? 'phone' : 'blocked', room.muted ? 'UNMUTE' : 'MUTE', async () => { try { const r = await S.commsMute({ network: hub.net, roomId: room.room_id, before: !!room.muted, muted: !room.muted }); room.muted = r.muted; win.changed(); } catch (e) { if (Shell.say) Shell.say(say(e)); } }] : null, joined ? ['settings', pid ? 'CONVERSATION SETTINGS' : 'CHANNEL SETTINGS', () => win.go(roomHash(room, 'manage'))] : null, ['detected', 'SEARCH MESSAGES', () => win.go('#comms/search')], ['menu', density() === 'compact' ? 'COZY LINES' : 'COMPACT LINES', () => setDensity(density() === 'compact' ? 'cozy' : 'compact')]].filter(Boolean)], { end: true }));
     const title = T.title(text, pid ? T.personTone(pid) : ''); title.title = text + (obj ? ' \u00b7 ' + obj : '') + (room && room.muted ? ' \u00b7 muted' : '');
     fill(dev.head, title, topic, put(el('span', 'acts'), room && room.muted ? T.tag('muted') : null, joined && !pid ? verb('PING', () => st.view.ping(), { act: 'ping' }) : null, planet ? verb('MAP', () => Shell.map(planet), { act: 'map', label: obj && !PLANET.test(obj) ? 'Watch the planet it is at on the map' : 'Watch their planet on the map' }) : null, tog, more));
     more.dataset.act = 'more'; if (held) { const b = dev.head.querySelector('[data-act="' + held + '"]'); if (b) b.focus({ preventScroll: true }); }
@@ -98,7 +98,7 @@
     if (st.thread) return;
     if (!st.view || !k || !panelOn()) return side(false);
     side(true);
-    const shut = T.menuMark('Close', shutPanel, '\u2715');
+    const shut = T.menuMark('Close', shutPanel, 'close');
     if (pid) {
       if (drawn === pid) return;
       drawn = pid; const mineSeq = ++seq, body = el('div', 'body'), on = () => mineSeq === seq && !!st.view && st.ctx.alive(), extra = el('div');
@@ -138,7 +138,7 @@
     shutThread(true);
     const room = win.room(), v = T.log({ target: { room, ensure: async () => room }, thread: id || root.event_id, root, noAs: true, alive: st.ctx.alive, nav: win.go });
     st.thread = v; drawn = ''; seq++; side(true); dev.panel.classList.add('thread'); dev.box.classList.add('with-thread');
-    fill(dev.panel, put(el('div', 'tel-tab'), T.title('THREAD'), put(el('span', 'acts'), T.menuMark('Close the thread', () => shutThread(), '\u2715'))), v.node); v.focus();
+    fill(dev.panel, put(el('div', 'tel-tab'), T.title('THREAD'), put(el('span', 'acts'), T.menuMark('Close the thread', () => shutThread(), 'close'))), v.node); v.focus();
   }
   function shutThread(quiet) { if (!st.thread) return; st.thread.destroy(); st.thread = null; dev.panel.classList.remove('thread'); dev.box.classList.remove('with-thread'); fill(dev.panel); drawn = ''; if (!quiet && st.view) { panel(); st.view.focus(); } }
 

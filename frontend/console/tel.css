@@ -84,7 +84,7 @@ body[data-window="messages"] #sx-over > * { pointer-events: auto; }
 .tel-verb { color: var(--tel-press); white-space: nowrap; padding: 0 var(--tel-2); }
 .tel-verb:hover, .tel-verb.on { background: var(--tel-press-bg); color: var(--tel-press-hi); }
 .tel-verb + .tel-verb, .tel-keybox + .tel-verb { margin-left: var(--tel-4); }
-.tel-menu { font: 700 16px/24px var(--tel-fine); color: var(--tel-quiet); padding: 0 var(--tel-2); }
+.tel-menu { display: inline-flex; align-items: center; min-height: 24px; color: var(--tel-quiet); padding: 0 var(--tel-2); }
 .tel-menu:hover { color: var(--tel-press); }
 .tel-verb + .tel-menu { margin-left: var(--tel-3); }
 /* The keycap: the game's Panel Button, long enough for the plan. Its light says whose matter it is. */
@@ -98,12 +98,9 @@ body[data-window="messages"] #sx-over > * { pointer-events: auto; }
 .tel-cap { width: 44px; height: 48px; flex: none; display: grid; place-items: center; padding-bottom: 4px; background: url(../img/sui/panel/panel-btn-default.png) no-repeat; position: relative; }
 /* (The section you are in is lit: the game's own pressed, teal key.) */
 .tel-cap.on { background: url(../img/sui/panel/panel-btn-active-defense.png) bottom no-repeat; padding: 4px 0 0; }
-.tel-cap img { width: 24px; height: 24px; }
-.tel-cap img.ink { filter: brightness(.42) saturate(1.3); }
 /* (On the lit key a dark mark is lost: it is drawn light there.) */
-.tel-cap.on img.ink { filter: brightness(0) invert(1); }
-.tel-cap.on .plus { color: var(--tel-ink); }
-.tel-cap .plus { font-size: 24px; color: var(--tel-keycap-ink); }
+.tel-cap .tel-glyph { color: var(--tel-keycap-ink); }
+.tel-cap.on .tel-glyph { color: var(--tel-ink); }
 .tel-cap .tel-count { position: absolute; right: -6px; top: -4px; }
 .tel-count { flex: none; font: 700 12px/16px var(--tel-fine); color: var(--tel-ink); background: var(--tel-steel-dark); min-width: 20px; padding: 0 5px; text-align: center; box-shadow: 0 0 0 2px var(--tel-bezel); -webkit-font-smoothing: antialiased; }
 .tel-count.at { background: var(--tel-you); color: var(--tel-you-bg); }
@@ -119,13 +116,15 @@ body[data-window="messages"] #sx-over > * { pointer-events: auto; }
 /* ── Art ──────────────────────────────────────────────────────────────── */
 .tel-icon { width: 16px; height: 16px; flex: none; display: inline-block; vertical-align: -3px; object-fit: contain; }
 .tel-art { width: 24px; height: 24px; flex: none; display: block; object-fit: contain; }
+/* A glyph of the icon font: a whole box of its own size, in the colour of the words it stands with. */
+i.tel-glyph { flex: none; font-smooth: never; -webkit-font-smoothing: none; }
 .hash { display: inline-block; width: 12px; height: 12px; margin: 0 6px; flex: none; background: linear-gradient(var(--tel-quiet), var(--tel-quiet)) 2px 6px / 2px 6px no-repeat, linear-gradient(var(--tel-quiet), var(--tel-quiet)) 6px 3px / 2px 9px no-repeat, linear-gradient(var(--tel-quiet), var(--tel-quiet)) 10px 0 / 2px 12px no-repeat; }
 :is(.s24) { width: 24px; height: 24px; } :is(.s28) { width: 28px; height: 28px; } :is(.s32) { width: 32px; height: 32px; } :is(.s40) { width: 40px; height: 40px; } :is(.s64) { width: 64px; height: 64px; } :is(.s96) { width: 96px; height: 96px; } :is(.s128) { width: 128px; height: 128px; }
 .tel-face, .tel-planet { display: block; flex: none; position: relative; overflow: hidden; border: 2px solid var(--tel-bezel); }
 .tel-face { background: var(--tel-dither), var(--tel-screen); }
 .tel-face.rival { background: radial-gradient(rgba(238, 125, 105, .18) 1px, transparent 1.2px) 0 0 / 4px 4px, var(--tel-rival-bg); }
 .tel-face img { position: absolute; inset: 0; width: 100%; height: 100%; }
-.tel-face.nobody img { inset: 22%; width: 56%; height: 56%; opacity: .7; }
+.tel-face.nobody { display: grid; place-items: center; color: var(--tel-quiet); }
 .tel-face.ring-you { border-color: var(--tel-you); } .tel-face.ring-rival { border-color: var(--tel-rival-solid); }
 .tel-planet .sky { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .tel-planet .rim { position: absolute; left: 0; bottom: 0; width: 100%; height: 62%; object-fit: cover; object-position: top; }
@@ -158,13 +157,15 @@ body[data-window="messages"] #sx-over > * { pointer-events: auto; }
 .tel-side { display: flex; flex-direction: column; min-height: 0; }
 .tel-side-head { flex: none; padding: var(--tel-3) var(--tel-4); background: var(--tel-screen-hi); border-bottom: 2px solid var(--tel-bezel); }
 .tel-guild { display: flex; gap: var(--tel-3); align-items: center; }
-.tel-guild > img { width: 24px; height: 24px; }
+.tel-guild > .tel-glyph { color: var(--tel-you); }
 .tel-guild > div, .tel-me > div { display: flex; flex-direction: column; flex: 1; }
 .tel-guild .tel-meta, .tel-me .tel-meta { overflow: hidden; text-overflow: ellipsis; }
 .tel-side-head :is(.tel-name, .tel-meta), .tel-me .tel-meta { color: var(--tel-tab-ink); }
 .tel-find { display: flex; align-items: center; justify-content: space-between; gap: var(--tel-3); margin-top: var(--tel-3); padding: 2px var(--tel-3); background: var(--tel-inset); border: 2px solid var(--tel-bezel); color: var(--tel-quiet); white-space: nowrap; }
 .tel-list { overflow: auto; flex: 1; min-height: 0; padding: 0 0 var(--tel-3); }
 .tel-group { display: flex; align-items: center; justify-content: space-between; gap: var(--tel-3); padding: var(--tel-4) var(--tel-4) var(--tel-1); }
+.tel-group > .tel-glyph { color: var(--tel-quiet); margin-left: calc(-1 * var(--tel-3)); }
+.tel-group:has(> .tel-glyph) .tel-meta { margin-left: auto; }
 .tel-group.fold:hover .tel-sec { color: var(--tel-tab-ink); }
 .tel-row { display: flex; align-items: center; gap: var(--tel-3); height: 32px; padding: 0 var(--tel-3); margin: 0 var(--tel-2); }
 .tel-row:hover, .tel-row.on { background: var(--tel-screen-hi); }
@@ -232,14 +233,12 @@ body[data-window="messages"] #sx-over > * { pointer-events: auto; }
 .tel-edited { font: 500 12px/16px var(--tel-fine); color: var(--tel-quiet); margin-left: var(--tel-3); -webkit-font-smoothing: antialiased; }
 .tel-reacts { display: flex; flex-wrap: wrap; gap: var(--tel-2); margin-top: var(--tel-2); }
 .tel-react { display: inline-flex; align-items: center; gap: var(--tel-2); height: 24px; padding: 0 var(--tel-3) 0 var(--tel-2); background: var(--tel-raised); box-shadow: inset 0 0 0 1px var(--tel-edge); color: var(--tel-hint); }
-.tel-react img { width: 16px; height: 16px; }
 .tel-react.mine { background: var(--tel-you-bg); box-shadow: inset 0 0 0 1px var(--tel-you); color: var(--tel-you-hi); }
 .tel-tools { position: absolute; right: var(--tel-5); top: -18px; z-index: 3; display: none; background: var(--tel-steel); padding: 2px; gap: 2px; box-shadow: 0 0 0 2px var(--tel-bezel); }
 .tel-msg:is(:hover, .held, :focus-within) > .tel-tools { display: flex; }
 .tel-tools a { display: grid; place-items: center; width: 32px; height: 28px; background: var(--tel-screen); }
 .tel-tools a:hover { background: var(--tel-screen-hi); }
-.tel-tools img { width: 16px; height: 16px; }
-.tel-tools span { font: 700 16px/24px var(--tel-fine); color: var(--tel-tab-ink); }
+.tel-tools .tel-glyph { color: var(--tel-tab-ink); }
 .tel-media, .tel-replies, .tel-sending { margin-top: var(--tel-2); }
 .tel-replies { display: flex; align-items: center; gap: var(--tel-3); }
 .tel-image { display: block; max-width: min(320px, 100%); border: 2px solid var(--tel-bezel); image-rendering: auto; }
@@ -298,7 +297,8 @@ body[data-window="messages"] #sx-over > * { pointer-events: auto; }
 .tel-log > .tel-unit { max-width: none; margin-top: 0; }
 .tel-subject .tel-unit { max-width: none; margin: var(--tel-3) var(--tel-4) 0; }
 .tel-chip { display: flex; align-items: center; gap: var(--tel-3); height: 36px; padding: 0 var(--tel-2); background: var(--tel-raised); box-shadow: inset 0 0 0 1px var(--tel-edge); }
-.tel-chip > :is(.tel-face, .tel-planet, .tel-art) { width: 28px; height: 28px; }
+.tel-chip > :is(.tel-face, .tel-planet, .tel-art:not(i)) { width: 28px; height: 28px; }
+.tel-chip > i.tel-art { margin: 0 2px; color: var(--tel-hint); }
 .tel-chip .tel-name { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 .tel-chip .read { flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; color: var(--tel-hint); }
 .tel-chip.opens:hover { filter: brightness(1.15); }
@@ -316,6 +316,7 @@ body[data-window="messages"] #sx-over > * { pointer-events: auto; }
 #tel .tel-rows > .tel-irow { flex: 1 1 auto; min-width: calc(50% - 8px); max-width: 100%; }
 .tel-irow { display: flex; align-items: center; gap: var(--tel-3); min-height: 28px; white-space: nowrap; }
 .tel-irow > img { width: 16px; height: 16px; flex: none; }
+.tel-irow > .tel-glyph { color: var(--tel-hint); }
 .tel-irow .tel-fig { color: var(--tel-ink); min-width: 0; white-space: normal; }
 .tel-irow .w { color: var(--tel-quiet); }
 .tel-meter { height: 12px; background: var(--tel-inset); border: 2px solid var(--tel-bezel); position: relative; margin: var(--tel-2) 0; }
@@ -330,7 +331,7 @@ body[data-window="messages"] #sx-over > * { pointer-events: auto; }
 .tel-hull > img { width: 40px; height: 40px; object-fit: contain; }
 .tel-hull.off { opacity: .45; }
 .tel-faceoff { display: grid; grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr); gap: var(--tel-4); align-items: start; margin-bottom: var(--tel-2); }
-.tel-faceoff .vs { width: 16px; height: 16px; margin-top: 12px; }
+.tel-faceoff .vs { margin-top: 12px; color: var(--tel-rival); }
 .tel-party { display: flex; flex-direction: column; gap: var(--tel-2); }
 .tel-party .who { display: flex; flex-wrap: nowrap; gap: var(--tel-3); align-items: center; }
 .tel-party .who .tel-name { white-space: normal; }

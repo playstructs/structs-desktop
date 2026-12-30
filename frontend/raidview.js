@@ -2532,6 +2532,13 @@
     }
     return out;
   }
+  /** An Extractor or a Refinery whose owner has proven today's step of its
+   * kind. Only what the roster has read: an owner it has not is never "done". */
+  function stepDone(s) {
+    var kind = /extractor/i.test(s.type_name || '') ? 'mine' : /refinery/i.test(s.type_name || '') ? 'refine' : null;
+    var info = kind && (state.controlledInfo || {})[s.owner], run = info && info.day && info.day[kind];
+    return Array.isArray(run) && run[2] === 'done';
+  }
   /** The Power Switch group. Player style only, per the spec: "The Enemy style
    * of Action Chunk does not display the power switch."
    *
@@ -2551,8 +2558,10 @@
     // Ours is decided by who signs, not by which side of the board it is
     // on: a controlled raider's struct gets the same switch.
     var switchState = 'disabled';
+    // A rig whose step for the day is proven stays off until midnight UTC: the
+    // chain refuses to switch it on, so the switch is the disabled one.
     if (canAct(s, 0, true, false)) switchState = 'on';
-    else if (canAct(s, st && st.activate_charge, false, false)) switchState = 'off';
+    else if (!stepDone(s) && canAct(s, st && st.activate_charge, false, false)) switchState = 'off';
     else if (!controls(s)) switchState = off ? 'off' : 'on';   // a spectator's readout
     // Relative, like every other asset here: the absolute `/img/…` the game
     // uses resolves at the origin root, which the web board does not serve.
@@ -4737,6 +4746,8 @@
             // its whole bar dead. The snapshot's `owner_overloaded` is the
             // authoritative answer for the two combatants.
             overloaded: r.connection_capacity != null ? load > cap : false,
+            // Today's two steps, `{mine: [steps, of, word], refine: [..]}`.
+            day: r.day || null,
           };
         });
         state.controlled = controlled;

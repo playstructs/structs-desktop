@@ -20,7 +20,7 @@
   const holds = (scope, r) => (scope === 'dm' ? r.section === 'direct' : scope === 'guild' ? r.section === 'local' || r.section === 'direct' || r.home_rank != null : r.section !== 'local');
   /* The room to open of several: one that named you, then unread, then where a person last spoke. */
   const best = list => list.slice().sort((a, b) => (!!b.mention - !!a.mention) || ((b.unread > 0) - (a.unread > 0)) || (talkAt(b) - talkAt(a)) || (rank(a) - rank(b)))[0] || null;
-  const lead = r => (r.section === 'direct' ? face(r.player_id, r.pfp_attrs, 24) : aboutOf(r) ? (aboutOf(r)[0] === '2' ? planet(aboutOf(r), 24) : icon('fleet', 'tel-art')) : T.mark());
+  const lead = r => (r.section === 'direct' ? face(r.player_id, r.pfp_attrs, 24) : aboutOf(r) ? (aboutOf(r)[0] === '2' ? planet(aboutOf(r), 24) : icon('fleet-tile', 'tel-art')) : T.mark());
   /* (The count is drawn with its own colour: teal when you were named.) */
   const unread = r => { const b = badge(countOf(r)); if (r.mention) b.classList.add('at'); return b; };
 
@@ -37,9 +37,9 @@
       };
       const to = k => () => { st.scope = k; const b = k === 'guild' ? joined().find(r => r.room_id === hub.rally) || best(joined().filter(r => scopeOf(r) === k)) : best(joined().filter(r => scopeOf(r) === k)); if (b) open(b); else { win.changed(); if (k === 'dm') win.go('#comms/inbox/new'); else win.go('#comms/inbox/rooms'); } };
       const net = hub.net || {}, gname = C.hidden() ? 'Your guild' : net.guild_name || net.tag || 'Your guild';
-      const plus = T.cap(el('span', 'plus', '+'), 'Find a channel', () => win.go('#comms/inbox/rooms'), win.page() === 'rooms'); plus.dataset.scope = 'add';
-      const guildArt = icon('guild', 'ink');
-      fill(host, ...(net.logged_in ? [cap('guild', guildArt, gname, to('guild')), cap('dm', icon('players', ''), 'Direct', to('dm')), cap('galaxy', icon('space', ''), 'Galaxy', to('galaxy')), plus] : []), el('div', 'grill'));
+      const plus = T.cap(icon('add', '', 'md'), 'Find a channel', () => win.go('#comms/inbox/rooms'), win.page() === 'rooms'); plus.dataset.scope = 'add';
+      const guildArt = icon('guild', '', 'md');
+      fill(host, ...(net.logged_in ? [cap('guild', guildArt, gname, to('guild')), cap('dm', icon('member', '', 'md'), 'Direct', to('dm')), cap('galaxy', icon('planet', '', 'md'), 'Galaxy', to('galaxy')), plus] : []), el('div', 'grill'));
     }
 
     /* Two rows that read alike, told apart at the row's end where there is room for it: a player's guild or id, and the
@@ -72,7 +72,7 @@
     }
     function group(host, key, label, rows, shut, toggle) {
       if (!rows.length) return;
-      const g = T.press(T.sec(label, shut ? rows.length + ' \u25b8' : rows.length), label + ', ' + rows.length + ', ' + (shut ? 'show' : 'hide'), () => { toggle(); win.changed(); const again = document.querySelector('#tel [data-group="' + key + '"]'); if (again) again.focus({ preventScroll: true }); });
+      const g = T.press(T.sec(label, rows.length, shut ? icon('caret-right', '') : null), label + ', ' + rows.length + ', ' + (shut ? 'show' : 'hide'), () => { toggle(); win.changed(); const again = document.querySelector('#tel [data-group="' + key + '"]'); if (again) again.focus({ preventScroll: true }); });
       g.classList.add('fold'); g.dataset.group = key; g.setAttribute('aria-expanded', String(!shut)); put(host, g, shut ? null : rows.map(q => q()));
     }
     function list(host) {
@@ -97,10 +97,10 @@
       const home = hub.rooms.find(r => r.room_id === hub.rally && r.joined), on = home && hub.known ? win.hereIn(home) : null, mem = home && Number(home.members) > 0 ? K.num(home.members) + ' in chat' : '';
       const gname = C.hidden() ? 'YOUR GUILD' : K.up(net.guild_name || net.tag || 'MESSAGES'), find = T.press(put(el('div', 'tel-find'), el('span', '', 'Tune to\u2026'), el('span', 'tel-kbd', '\u2318K')), 'Find a channel or a person', switcher); find.dataset.find = '1';
       const me = speaker(), mine = mineId(), pc = card(mine), mineAt = (hub.me && hub.me.planet_id) || (pc && pc.planet_id) || '', myName = K.up(me.name || me.id || 'YOU'), foot = el('div', 'tel-me');
-      T.press(put(foot, face(me.id || mine, null, 32), put(el('div'), T.cutName(myName, 'you'), meta(!net.logged_in ? 'Off the line' : net.as_player ? 'Replicant' : mineAt ? T.cased(win.live.placeUp(mineAt), true) : 'On the line')), el('span', 'tel-menu', '\u2630')), myName + ', your options', () => mineMenu(foot));
+      T.press(put(foot, face(me.id || mine, null, 32), put(el('div'), T.cutName(myName, 'you'), meta(!net.logged_in ? 'Off the line' : net.as_player ? 'Replicant' : mineAt ? T.cased(win.live.placeUp(mineAt), true) : 'On the line')), put(el('span', 'tel-menu'), icon('menu', ''))), myName + ', your options', () => mineMenu(foot));
       foot.dataset.speaker = me.id || ''; foot.setAttribute('aria-haspopup', 'menu');
       const gn = T.cutName(gname), headline = [on != null ? K.num(on) + ' on the line' : '', mem].filter(Boolean).join(' \u00b7 ');
-      fill(host, put(el('div', 'tel-side-head'), put(el('div', 'tel-guild'), icon('guild', ''), put(el('div'), gn, headline ? Object.assign(meta(headline), { title: headline }) : null)), net.logged_in ? find : null), out, foot);
+      fill(host, put(el('div', 'tel-side-head'), put(el('div', 'tel-guild'), icon('guild', '', 'md'), put(el('div'), gn, headline ? Object.assign(meta(headline), { title: headline }) : null)), net.logged_in ? find : null), out, foot);
       out.scrollTop = top;
       if (held) { const b = out.querySelector('[data-room="' + CSS.escape(held) + '"]'); if (b) b.focus({ preventScroll: true }); }
       if (!had) { const c = out.querySelector('[aria-current]'); if (c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' }); }
@@ -108,7 +108,7 @@
     /* You: who you speak as, and the window's own pages. */
     function mineMenu(anchor) {
       const compact = C.density() === 'compact';
-      const pages = [['players', 'DIRECTORY', () => win.go('#comms/people')], ['codex', 'SEARCH MESSAGES', () => win.go('#comms/search')], ['players', 'NEW MESSAGE', () => win.go('#comms/inbox/new')]], sets = [['local', compact ? 'COZY LINES' : 'COMPACT LINES', () => C.setDensity(compact ? 'cozy' : 'compact')], ['codex', 'IDENTITY', () => win.go('#comms/identity')]];
+      const pages = [['guild-directory', 'DIRECTORY', () => win.go('#comms/people')], ['detected', 'SEARCH MESSAGES', () => win.go('#comms/search')], ['reply', 'NEW MESSAGE', () => win.go('#comms/inbox/new')]], sets = [['menu', compact ? 'COZY LINES' : 'COMPACT LINES', () => C.setDensity(compact ? 'cozy' : 'compact')], ['member', 'IDENTITY', () => win.go('#comms/identity')]];
       const m = T.menu(anchor, [pages, sets], { label: 'Your options' }); if (!m) return;
       identities().then(d => {
         const can = d.rows.filter(r => r.send || r.key === hub.key); if (can.length < 2 || !T.menuOpen()) return;
@@ -149,7 +149,7 @@
         /* A thing by its id: a place opens its channel, anything else (an offer, a station, a guild) its page. */
         if (C.ANY_ID.test(q) && !PLAYER_ID.test(q)) {
           C.refsFor([q]).then(() => { const c = card(q); if (!shut || f.field.value.trim() !== q) return; looked = q; if (!c) return paint(); const spot = /^[29]-/.test(q), kind = { substation: 'station', provider: 'offer', agreement: 'rental' }[C.KIND_OF[q.split('-')[0]]] || C.KIND_OF[q.split('-')[0]], t = spot && q[0] === '2' ? win.live.placeUp(q) : K.up(C.refTitle(c, q));
-            extra = [{ id: q, art: q[0] === '2' ? planet(q, 24) : icon(spot ? 'fleet' : /^(3|4|6|10|11)-/.test(q) ? 'energy' : q[0] === '0' ? 'guild' : 'codex', 'tel-art'), name: !t || t === q ? K.up(kind) + ' ' + q : t, tone: '', note: t.includes(q) ? kind : kind + ' ' + q, go: () => (spot ? win.go('#comms/object/' + enc(q)) : window.Shell.open(q)) }]; paint(); }).catch(() => { if (!shut || f.field.value.trim() !== q) return; looked = '!' + q; asked = ''; paint(); });
+            extra = [{ id: q, art: q[0] === '2' ? planet(q, 24) : icon(spot ? 'fleet-tile' : /^(3|4|6|10|11)-/.test(q) ? 'energy' : q[0] === '0' ? 'guild' : 'info', 'tel-art'), name: !t || t === q ? K.up(kind) + ' ' + q : t, tone: '', note: t.includes(q) ? kind : kind + ' ' + q, go: () => (spot ? win.go('#comms/object/' + enc(q)) : window.Shell.open(q)) }]; paint(); }).catch(() => { if (!shut || f.field.value.trim() !== q) return; looked = '!' + q; asked = ''; paint(); });
           return;
         }
         S.people(hub.key, q).then(r => { if (!shut || f.field.value.trim() !== q) return; const l = ((r && r.people) || []).filter(p => PLAYER_ID.test(p.player_id || '') && p.player_id !== mineId()).slice(0, 8); learnAll(l); const had = new Set(hub.rooms.filter(z => z.section === 'direct').map(z => z.player_id)); extra = l.filter(p => !had.has(p.player_id)).map(p => personRow(p.player_id, K.up(nameOf(p.username || p.name || p.player_id, p.player_id)), p.pfp_attrs)); paint(); }).catch(() => {});
