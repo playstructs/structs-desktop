@@ -99,8 +99,8 @@
       const me = speaker(), mine = mineId(), pc = card(mine), mineAt = (hub.me && hub.me.planet_id) || (pc && pc.planet_id) || '', myName = K.up(me.name || me.id || 'YOU'), foot = el('div', 'tel-me');
       T.press(put(foot, face(me.id || mine, null, 32), put(el('div'), T.cutName(myName, 'you'), meta(!net.logged_in ? 'Off the line' : net.as_player ? 'Replicant' : mineAt ? T.cased(win.live.placeUp(mineAt), true) : 'On the line')), put(el('span', 'tel-menu'), icon('menu', ''))), myName + ', your options', () => mineMenu(foot));
       foot.dataset.speaker = me.id || ''; foot.setAttribute('aria-haspopup', 'menu');
-      const gn = T.cutName(gname), headline = [on != null ? K.num(on) + ' on the line' : '', mem].filter(Boolean).join(' \u00b7 ');
-      fill(host, put(el('div', 'tel-side-head'), put(el('div', 'tel-guild'), icon('guild', '', 'md'), put(el('div'), gn, headline ? Object.assign(meta(headline), { title: headline }) : null)), net.logged_in ? find : null), out, foot);
+      const gn = T.cutName(gname), headline = [on != null ? K.num(on) + ' on the line' : '', mem].filter(Boolean);
+      fill(host, put(el('div', 'tel-side-head'), put(el('div', 'tel-guild'), icon('guild', '', 'md'), put(el('div'), gn, headline.length ? T.either(meta(''), headline) : null)), net.logged_in ? find : null), out, foot);
       out.scrollTop = top;
       if (held) { const b = out.querySelector('[data-room="' + CSS.escape(held) + '"]'); if (b) b.focus({ preventScroll: true }); }
       if (!had) { const c = out.querySelector('[aria-current]'); if (c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' }); }
@@ -129,7 +129,7 @@
       for (const m of win.live.known()) { const p = m.player_id; if (!PLAYER_ID.test(p || '') || m.is_self || had.has(p)) continue; const n = K.up(nameOf(m.name || p, p)); if (low && !n.toLowerCase().includes(low) && !p.includes(low)) continue; had.add(p); out.push(personRow(p, n, m.pfp_attrs)); }
       return out.slice(0, 40);
     }
-    const personRow = (p, n, attrs) => ({ id: p, pid: p, art: face(p, attrs, 24), name: n, tone: T.personTone(p), note: 'new line', go: () => win.go('#comms/dm/' + enc(p)) });
+    const personRow = (p, n, attrs) => ({ id: p, pid: p, art: face(p, attrs, 24), name: n, tone: T.personTone(p), note: 'new message', go: () => win.go('#comms/dm/' + enc(p)) });
     function switcher() {
       if (shut || !hub.net || !hub.net.logged_in) return;
       T.closeMenu();

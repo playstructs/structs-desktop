@@ -231,6 +231,7 @@ const BUDGET = {
   'chatrow.js':         [0, 0],
   'pfp.js':             [0, 0],
   'units.js':           [0, 0],
+  'chat-text.js':       [0, 0],
   'playercard.js':      [0, 0],
   'guildcard.js':       [0, 0],
   'providercard.js':    [0, 0],

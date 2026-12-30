@@ -14,7 +14,7 @@ const open = ({ hash = '#comms', fix = {}, before = null, ms = 300 } = {}) => bo
 const key = (w, field, k) => field.dispatchEvent(new w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
 const type = (w, field, v) => { field.value = v; field.dispatchEvent(new w.Event('input', { bubbles: true })); };
 const say = async (w, field, v, ms = 150) => { type(w, field, v); key(w, field, 'Enter'); await settle(w, ms); };
-const line = w => w.document.querySelector('.tel-main .tel-line input[aria-label="Message"]'), logOf = w => w.document.querySelector('.tel-main .tel-log');
+const line = w => w.document.querySelector('.tel-main .tel-line [aria-label="Message"]'), logOf = w => w.document.querySelector('.tel-main .tel-log');
 const last = (w, cmd) => calls(w, cmd).pop();
 const words = n => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
 const click = async (w, node, ms = 80) => { node.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true })); await settle(w, ms); };

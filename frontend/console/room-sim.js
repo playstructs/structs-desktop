@@ -345,7 +345,7 @@
         : K.empty('NO RUNS YET');
       const talk = (Array.isArray(view.replies) ? view.replies : []).slice(-5).map(m => {
         const line = K.row(el(said(m.name) || said(m.sender) || '—', m.self ? 'primary' : 'hint'));
-        const body = K.T(String(m.body == null ? '' : m.body).slice(0, 240));
+        const body = K.T(window.StructsChatText.flat(m.body).slice(0, 240));
         const c = K.col(line, body); c.style.gap = '0';
         return c;
       });

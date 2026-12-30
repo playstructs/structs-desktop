@@ -117,7 +117,7 @@
     if (!names.length) return node;
     const re = new RegExp('(?<![\\w-])(' + names.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![\\w-])', 'gi');
     const texts = [], w = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-    for (let t = w.nextNode(); t; t = w.nextNode()) if (!t.parentNode.closest('.kw, .rival, .you, .at')) texts.push(t);
+    for (let t = w.nextNode(); t; t = w.nextNode()) if (!t.parentNode.closest('.kw, .rival, .you, .at, code')) texts.push(t);
     for (const t of texts) {
       const bits = t.nodeValue.split(re);
       if (bits.length < 2) continue;
@@ -206,6 +206,12 @@
   /* ── The device ──────────────────────────────────────────────────────── */
   const sec = (text, count, act) => put(el('div', 'tel-group'), el('span', 'tel-sec', text), count != null && count !== '' ? meta(String(count)) : null, act || null);
   /* A floating layer: a small device of its own. bar: its title; close: its ✕. */
+  /* Short facts on one line: where they do not all fit, the last ones go whole rather than being cut mid-word. */
+  function either(host, parts) {
+    host.classList.add('tel-either'); host.title = parts.join(' \u00b7 ');
+    parts.forEach((p, i) => host.append(el('span', '', (i ? ' \u00b7 ' : '') + p)));
+    return host;
+  }
   function float(cls, bar, close, ...kids) {
     const f = el('div', 'tel-float ' + (cls || '')), scr = box('scr', ...kids);
     put(f, bar ? put(el('div', 'fbar'), title(bar), close ? put(el('span', 'end'), menuMark('Close', close, 'close')) : null) : null, scr);
@@ -296,6 +302,6 @@
   const closeMenu = () => { if (open) open.close(); };
   const menuOpen = () => !!open;
 
-  window.Tel = { el, put, fill, box, span, icon, img, mark, face, planet, target, structArt, slugOf, cased, lower, kw, person, place, placeUp, colourNames, placeNames, press, off, verb, key, cap, menuMark, badge, tag, meta, fig, name, cutName, title, words,
+  window.Tel = { el, put, fill, box, either, span, icon, img, mark, face, planet, target, structArt, slugOf, cased, lower, kw, person, place, placeUp, colourNames, placeNames, press, off, verb, key, cap, menuMark, badge, tag, meta, fig, name, cutName, title, words,
     play, day, fresh, loading, trouble, empty, irow, rows, meter, pips, hull, sec, float, field, typed, still, layer, menu, closeMenu, menuOpen };
 })();

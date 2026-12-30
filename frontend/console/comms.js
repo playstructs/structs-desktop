@@ -99,8 +99,9 @@
     return gap <= 0 ? 'TODAY' : gap === 1 ? 'YESTERDAY' : MONTHS[d.getMonth()] + ' ' + d.getDate() + (d.getFullYear() === n.getFullYear() ? '' : ' ' + d.getFullYear());
   }
   /* A battle link is carried for the app, not for the reader: the card under the message is the link. */
+  /* (The marks a player typed, **so**, are taken off: here a message is a line of something else.) */
   /* (Alpha a person typed is written in grams, EXACTLY: "1,234α" is 1,234g, never a rounded reading.) */
-  const clean = body => K.gramsIn(String(body == null ? '' : body).replace(/\s*[—–-]?\s*https?:\/\/structs\.app\/\S+/g, '').trim(), { exact: true });
+  const clean = body => K.gramsIn(window.StructsChatText.flat(body).replace(/\s*[—–-]?\s*https?:\/\/structs\.app\/\S+/g, '').trim(), { exact: true });
   const when = ts => (dayOf(ts) === 'TODAY' ? hhmm(ts) : dayOf(ts));
   /* Exact game ids in a sentence: never a prefix, never part of a longer id. */
   function idsIn(text) {
@@ -285,7 +286,7 @@
 
   /* ── The hub: who we speak as, the conversations, the live events ───────── */
   const hub = { status: null, net: null, key: null, rooms: [], rally: null, activity: {}, at: 0, presence: {}, known: false, sharing: null, health: { ok: true }, steps: null, typing: {},
-    handlers: new Set(), viewing: new Map(), browsed: new Map(), refs: new Map(), sent: [], me: null, stops: null, selfName: '', draft: null,
+    handlers: new Set(), viewing: new Map(), browsed: new Map(), refs: new Map(), sent: [], drafts: new Map(), me: null, stops: null, selfName: '', draft: null,
     /* A window opened for one identity (`?as=1-271`) speaks only as that player: set by tel-window.js. */
     as: null };
   try { hub.key = localStorage.getItem('structs.console.speak-as') || null; } catch (e) { /* private mode */ }
@@ -655,7 +656,7 @@
     Shell.float({ x: -4, y: 44, w: 268, h: 150, render(fit, close) {
       fit.dataset.preview = room.room_id;
       const status = K.col();
-      const comp = window.CommsComposer({ small: true, ph: 'REPLY', onSend: async text => {
+      const comp = window.CommsComposer({ small: true, ph: 'Reply', onSend: async text => {
         fill(status, K.loading('SENDING'));
         try { await S.commsSend({ guildId: guild, roomId: room.room_id, userId: net.user_id, body: text }); close(); }
         catch (e) { fill(status, K.failed(e)); comp.field.value = text; }

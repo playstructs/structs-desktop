@@ -18,7 +18,7 @@ const calls = (w, c) => w.__CALLS__.filter(x => x.command === c), last = (w, c) 
 const click = async (w, node, ms = 80) => { node.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true })); await settle(w, ms); };
 const key = async (w, node, k, mods = {}, ms = 120) => { node.dispatchEvent(new w.KeyboardEvent('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, mods))); await settle(w, ms); };
 const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
-const field = w => $(w, '.tel-main .tel-line input[aria-label="Message"]');
+const field = w => $(w, '.tel-main .tel-line [aria-label="Message"]');
 const input = (w, f, v) => { f.value = v; f.dispatchEvent(new w.Event('input', { bubbles: true })); };
 const type = async (w, text, ms = 250) => { const f = field(w); input(w, f, text); await key(w, f, 'Enter', {}, ms); };
 const at = w => decodeURIComponent(w.location.hash).split('/').pop();
@@ -210,7 +210,7 @@ const MEMBER = (id, name, state) => ({ user_id: '@' + id + ':' + HS, name, playe
   await key(w, field(w), 'k', { metaKey: true }, 80);
   const names = rows().map(name);
   check('⌘K opens "Tune to…" (not the Console\'s menu) with the keys in it: channels and people, the one that named you first, then unread', !!tune() && w.document.activeElement === find() && names[0] === 'TERN' && names.indexOf('CLUSTER') < names.indexOf('WATER WING') && !$(w, '[aria-label="Menu"]'), names.join(' | '));
-  check('…people you have no line with yet, from the members read here', rows().some(r => name(r) === 'ILEX' && r.dataset.tune === '1-322' && /new line/.test(words(r))));
+  check('…people you have no line with yet, from the members read here', rows().some(r => name(r) === 'ILEX' && r.dataset.tune === '1-322' && /new message/.test(words(r))));
   check('…each says what it is, and what is unread', /6/.test(words(rows().find(r => name(r) === 'CLUSTER').querySelector('.tel-count'))) && /guild channel/.test(words(rows().find(r => name(r) === 'CLUSTER'))) && /direct/.test(words(rows()[0])));
   check('…not the channel on screen', !names.includes('ORBITAL HYDRO'), names.join(' | '));
   const first = rows()[0].id;

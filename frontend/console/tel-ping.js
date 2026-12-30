@@ -143,7 +143,7 @@
       const tiles = el('div', 'tel-tiles'); tiles.setAttribute('role', 'radiogroup'); tiles.setAttribute('aria-label', 'What you call out');
       for (const [n, k] of PING_KINDS.entries()) {
         const [ids, why] = subject(k), on = st.kind === k, shut = !ids.length && !PICKS.includes(k);
-        const t = T.press(put(el('div', 'tel-tile' + (on ? ' on' : '') + (TONE[k] ? ' ' + TONE[k] : '')), icon(ART[k], '', 'md'), name(PINGS[k][1], on ? TONE[k] : ''), shut ? meta(why) : null), PINGS[k][1] + (shut ? ': ' + why : ''), () => choose(k));
+        const t = T.press(put(el('div', 'tel-tile' + (on ? ' on' : '') + (TONE[k] ? ' ' + TONE[k] : '')), icon(ART[k], '', 'md'), put(el('span', 'what'), name(PINGS[k][1], on ? TONE[k] : ''), shut ? meta(why) : null)), PINGS[k][1] + (shut ? ': ' + why : ''), () => choose(k));
         t.setAttribute('role', 'radio'); t.setAttribute('aria-checked', String(on)); t.dataset.pingKind = k; t.title = shut ? why : ''; t.tabIndex = on || (!st.kind && !n) ? 0 : -1; if (shut) T.off(t);
         put(tiles, t);
       }
@@ -159,9 +159,11 @@
           put(el('div', 'col'), T.sec('About'), put(el('div', 'about'), about ? words(T.kw(PLANET.test(ids[0]) || about !== about.toUpperCase() ? T.cased(about, true) : T.cased(about), sideOf(ids[0]) === 'rival' ? 'rival' : ids[0] === me() ? 'you' : '')) : words('Nothing yet'), st.kind && PICKS.includes(st.kind) ? verb(about ? 'CHANGE' : 'PICK', () => { st.picking = st.kind; draw(); }, { act: 'ping-change', label: about ? 'Change what the ping is about' : 'Pick what the ping is about' }) : null), T.sec('Note'), note),
           put(el('div', 'col'), T.sec('Lands as'), lands));
       }
-      const plan = 'PING ' + to + (st.kind ? ' \u00b7 ' + PINGS[st.kind][1] : '') + (about ? ' \u00b7 ' + about : ''), go = key(st.busy ? 'SENDING' : plan, st.kind ? TONE[st.kind] : '', send, { act: 'ping-send', label: plan }); if (!frame || st.busy) T.off(go.key);
+      const plan = 'PING ' + to + (st.kind ? ' \u00b7 ' + PINGS[st.kind][1] : '') + (about ? ' \u00b7 ' + about : ''), go = key(st.busy ? 'SENDING' : window.innerWidth < 900 ? plan.replace('PING ' + to, 'PING') : plan, st.kind ? TONE[st.kind] : '', send, { act: 'ping-send', label: plan }); if (!frame || st.busy) T.off(go.key);
       const members = room && Number(room.members) > 0 ? K.num(room.members) + (Number(room.members) === 1 ? ' member' : ' members') : '';
       const panel = T.float('tel-ping', 'PING ' + to, () => close(), tiles, body, st.picking ? null : put(el('div', 'acts'), st.err ? el('span', 'why trouble', st.err) : members ? meta('To ' + members) : null, verb('CANCEL', () => close(), { act: 'ping-cancel' }), go));
+      /* (A short window says who hears it in the sheet's bar, and leaves the row to the key.) */
+      if (window.innerHeight <= 520 && members && !st.err && !st.picking) { const m = panel.querySelector('.acts > .tel-meta'), end = panel.querySelector('.fbar .end'); if (m && end) end.prepend(m); }
       panel.setAttribute('role', 'group'); panel.setAttribute('aria-label', 'Ping ' + to); panel.dataset.pingForm = '1';
       panel.addEventListener('keydown', keys, true);
       const at = st.noteField && was === 'note' ? st.noteField.selectionStart : null;

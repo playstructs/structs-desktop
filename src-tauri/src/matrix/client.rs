@@ -2885,7 +2885,7 @@ fn maybe_notify(
     } else {
         format!("{} — {}", m.sender_name, room_name)
     };
-    let mut body = m.body.replace('\n', " ");
+    let mut body = super::chat_text::flat(&m.body).replace('\n', " ");
     if body.chars().count() > 140 {
         body = body.chars().take(139).collect::<String>() + "…";
     }
@@ -4271,7 +4271,7 @@ pub fn msgtype_or_text(requested: Option<&str>) -> &'static str {
 /// Escape text for the HTML body a mention has to carry. Small and exact:
 /// the only markup we ever emit is our own anchor tags, and everything the
 /// player typed goes through here first.
-fn html_escape(s: &str) -> String {
+pub(super) fn html_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
@@ -4305,11 +4305,10 @@ pub(super) fn mention_end(body: &str, at: usize, name: &str) -> Option<usize> {
     Some(at + 1 + end)
 }
 
-/// Build notification recipients and rich text from the same matched spans.
-fn add_mentions(payload: &mut Value, body: &str, mentions: &[(String, String)]) {
-    if mentions.is_empty() { return; }
+/// A run of plain words as HTML, whoever it names linked. The people named are
+/// added to `ids`.
+fn linked(body: &str, mentions: &[(String, String)], ids: &mut Vec<String>) -> String {
     let mut html = String::new();
-    let mut ids = Vec::new();
     let mut start = 0;
     for (at, _) in body.match_indices('@') {
         if at < start { continue; }
@@ -4330,14 +4329,25 @@ fn add_mentions(payload: &mut Value, body: &str, mentions: &[(String, String)]) 
         html.push_str(&html_escape(&body[start..at]));
         html.push_str(&format!("<a href=\"https://matrix.to/#/{}\">{}</a>",
             html_escape(id), html_escape(&body[at + 1..end])));
-        if !ids.contains(&id) { ids.push(id); }
+        if !ids.contains(id) { ids.push(id.clone()); }
         start = end;
     }
-    if ids.is_empty() { return; }
     html.push_str(&html_escape(&body[start..]));
-    payload["m.mentions"] = json!({ "user_ids": ids });
+    html
+}
+
+/// Build notification recipients and rich text from the same matched spans.
+///
+/// The rich text is sent only when it says something the plain body does not:
+/// somebody is named, or the player used one of the few marks (`chat_text`).
+/// Nobody is named by a code section: that text is quoted, not said.
+fn add_rich_text(payload: &mut Value, body: &str, mentions: &[(String, String)]) {
+    let mut ids = Vec::new();
+    let html = super::chat_text::html(body, &mut |words| linked(words, mentions, &mut ids));
+    if ids.is_empty() && !super::chat_text::marked(body) { return; }
+    if !ids.is_empty() { payload["m.mentions"] = json!({ "user_ids": ids }); }
     payload["format"] = json!("org.matrix.custom.html");
-    payload["formatted_body"] = json!(html.replace('\n', "<br>"));
+    payload["formatted_body"] = json!(html);
 }
 
 /// What an invitation is called, from its stripped state. Never its raw room
@@ -4417,7 +4427,7 @@ fn message_payload(body: &str, msgtype: &str, mentions: &[(String, String)], rep
     if let Some(r) = reply {
         payload["m.relates_to"] = json!({ "m.in_reply_to": { "event_id": r.event_id } });
     }
-    add_mentions(&mut payload, body, mentions);
+    add_rich_text(&mut payload, body, mentions);
     payload
 }
 
@@ -5255,10 +5265,12 @@ pub async fn edit(
         urlseg(room_id),
         urlseg(&txn)
     );
+    let mut new_content = json!({ "msgtype": msgtype, "body": body });
+    add_rich_text(&mut new_content, body, &[]);
     let payload = json!({
         "msgtype": msgtype,
         "body": format!("* {}", body),
-        "m.new_content": { "msgtype": msgtype, "body": body },
+        "m.new_content": new_content,
         "m.relates_to": { "rel_type": "m.replace", "event_id": event_id },
     });
     let v = authed_send(session, move |c, s| {
@@ -5543,7 +5555,7 @@ fn quoted_from_fallback(body: &str) -> (Option<String>, Option<String>) {
     if who.is_none() && said.is_empty() {
         return (None, None);
     }
-    let mut excerpt = said.join(" ");
+    let mut excerpt = super::chat_text::flat(&said.join("\n")).replace('\n', " ");
     // One line's worth. The quote is a pointer to the message, not a copy.
     if excerpt.chars().count() > 120 {
         excerpt = excerpt.chars().take(119).collect::<String>() + "…";
@@ -6273,8 +6285,27 @@ mod tests {
         assert_eq!(html.matches("matrix.to/#/@vale:x").count(), 2);
         assert!(html.contains(">VALE</a>."));
         let mut ambiguous = json!({"body":"@Vale"});
-        add_mentions(&mut ambiguous, "@Vale", &[("Vale".into(), "@one:x".into()), ("Vale".into(), "@two:x".into())]);
+        add_rich_text(&mut ambiguous, "@Vale", &[("Vale".into(), "@one:x".into()), ("Vale".into(), "@two:x".into())]);
         assert!(ambiguous.get("m.mentions").is_none());
+    }
+
+    #[test]
+    fn other_chat_apps_get_the_marks_as_rich_text_and_the_body_as_typed() {
+        let names = vec![("Vale".to_string(), "@vale:x".to_string())];
+        let said = "**@Vale** hold:\n- `<2-8812>`\n```\n@Vale\n```";
+        let p = message_payload(said, "m.text", &names, None);
+        assert_eq!(p["body"], said);
+        assert_eq!(p["formatted_body"], "<strong><a href=\"https://matrix.to/#/@vale:x\">Vale</a></strong> hold:<ul><li><code>&lt;2-8812&gt;</code></li></ul><pre><code>@Vale</code></pre>");
+        assert_eq!(p["m.mentions"]["user_ids"], json!(["@vale:x"]));
+        // A code section quotes a name; it does not call anyone.
+        let quoted = message_payload("`@Vale`", "m.text", &names, None);
+        assert!(quoted.get("m.mentions").is_none());
+        // Nothing marked, nobody named: nothing but the words.
+        let plain = message_payload("5 * 3 * 2 <b>", "m.text", &names, None);
+        assert!(plain.get("formatted_body").is_none() && plain.get("format").is_none());
+        // A quote is one line of words.
+        let (_, excerpt) = quoted_from_fallback("> <@1-9:x> **Bring**\n> - fuel\n\nyes");
+        assert_eq!(excerpt.as_deref(), Some("Bring • fuel"));
     }
 
     #[test]

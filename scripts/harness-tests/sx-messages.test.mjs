@@ -23,7 +23,7 @@ const click = async (w, node, ms) => { const f = node.closest('[tabindex], input
 const key = (w, field, k) => field.dispatchEvent(new w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
 const type = (w, field, v) => { field.value = v; field.dispatchEvent(new w.Event('input', { bubbles: true })); };
 const say = async (w, field, v, ms) => { type(w, field, v); key(w, field, 'Enter'); await settle(w, ms || 80); };
-const line = w => w.document.querySelector('.tel-main input[aria-label="Message"]');
+const line = w => w.document.querySelector('.tel-main [aria-label="Message"]');
 const last = (w, cmd) => calls(w, cmd).pop();
 const has = async (w, f) => { for (let n = 0; n < 40 && !f(); n++) await settle(w, 25); return !!f(); };
 const menu = w => w.document.querySelector('.tel-popmenu'), item = (w, a) => menu(w) && menu(w).querySelector('.item[data-act="' + a + '"]');
@@ -158,7 +158,7 @@ const closeTicket = async w => { const b = ticket(w) && [...ticket(w).querySelec
   type(w, line(w), '/'); await settle(w, 120);
   const pal = () => d.querySelector('.tel-line .ms-pal'), palCmds = () => [...pal().querySelectorAll('.ms-cmd')].map(a => a.dataset.cmd).join(' ');
   const palGroups = () => [...pal().querySelectorAll('.ms-cmd-group')].map(x => x.textContent).join(' '), picked = () => (pal().querySelector('.ms-cmd[aria-selected="true"]') || {}).dataset;
-  check('"/" opens the palette, grouped GAME · TALK · GO · CHANNEL · MODERATE; a row is the command, what it takes and a phrase of six words at most', !pal().hidden && /^GAME TALK GO CHANNEL MODERATE$/.test(palGroups()) && pal().querySelector('[data-cmd="/send"] .ms-cmd-arg').textContent === 'PLAYER AMOUNT' && [...pal().querySelectorAll('.ms-cmd-say')].every(x => x.textContent && x.textContent.split(' ').length <= 6), palGroups() + ' / ' + palCmds());
+  check('"/" opens the palette, grouped GAME · TALK · GO · CHANNEL · MODERATE; a row is the command, what it takes and a phrase of six words at most', !pal().hidden && /^GAME TALK GO CHANNEL MODERATE$/.test(palGroups()) && pal().querySelector('[data-cmd="/send"] .ms-cmd-arg').textContent === 'player amount' && pal().querySelector('[data-cmd="/send"] .ms-cmd-name').textContent === '/send' && [...pal().querySelectorAll('.ms-cmd-say')].every(x => x.textContent && x.textContent.split(' ').length <= 6), palGroups() + ' / ' + palCmds());
   check('…above the line, which owns it as a list', pal().compareDocumentPosition(line(w)) & w.Node.DOCUMENT_POSITION_FOLLOWING && !pal().contains(line(w)) && pal().getAttribute('role') === 'listbox' && line(w).getAttribute('aria-controls') === pal().id && line(w).getAttribute('aria-expanded') === 'true');
   check('only what works here: the channel\'s moderation (your power is 100), pins (you may pin), no guild invite, guild kick or rally (no such right)', ['/kick', '/ban', '/pin', '/unpin', '/mute', '/leave', '/ping', '/power', '/me', '/send', '/raid', '/challenge'].every(c => palCmds().split(' ').includes(c)) && !['/invite', '/gkick', '/rally'].some(c => palCmds().split(' ').includes(c)), palCmds());
   type(w, line(w), '/p'); await settle(w, 30);
@@ -177,8 +177,8 @@ const closeTicket = async w => { const b = ticket(w) && [...ticket(w).querySelec
   const sent0 = calls(w, 'matrix_send').length;
   type(w, line(w), '/he'); await settle(w, 30); key(w, line(w), 'Enter'); await settle(w, 120);
   const help = d.querySelector('.tel-main [data-help]'), helpGroups = () => [...help.querySelectorAll('.tel-sec')].map(x => words(x).toUpperCase());
-  check('/help: Enter on a command that takes nothing runs it: the grouped list, for you only, with nothing sent', !!help && /Only you see this/i.test(words(help)) && helpGroups().slice().sort().join(' ').replace('CHANNEL ', '').replace('ROOM ', '') === 'GAME GO KEYS MODERATE TALK' && /⌘K ?(Tune to|Find) a (room|channel)/i.test(words(help)) && help.querySelectorAll('a.cmd').length >= 18 && calls(w, 'matrix_send').length === sent0 && line(w).value === '', words(help));
-  check('/help: its groups stand in the palette\'s order, GAME first', /^GAME TALK GO CHANNEL MODERATE KEYS$/.test(helpGroups().join(' ')), helpGroups().join(' '));
+  check('/help: Enter on a command that takes nothing runs it: the grouped list, for you only, with nothing sent', !!help && /Only you see this/i.test(words(help)) && helpGroups().slice().sort().join(' ').replace('CHANNEL ', '').replace('ROOM ', '') === 'GAME GO KEYS MODERATE TALK WRITING' && /⌘K ?(Tune to|Find) a (room|channel)/i.test(words(help)) && help.querySelectorAll('a.cmd').length >= 18 && calls(w, 'matrix_send').length === sent0 && line(w).value === '', words(help));
+  check('/help: its groups stand in the palette\'s order, GAME first', /^GAME TALK GO CHANNEL MODERATE WRITING KEYS$/.test(helpGroups().join(' ')), helpGroups().join(' '));
   await click(w, [...help.querySelectorAll('.cmd')].find(x => /^\/dm\b/.test(words(x))), 30);
   check('/help: pressing a row puts the command on the line', line(w).value === '/dm ');
   await click(w, help.querySelector('[aria-label="Close the command list"]'), 30);
@@ -188,7 +188,8 @@ const closeTicket = async w => { const b = ticket(w) && [...ticket(w).querySelec
   check('a command answers only to you, and sends nothing', /Only you see this/i.test(text(w)) && /No player named zork\./.test(text(w)) && calls(w, 'matrix_send').length === sends);
   await say(w, line(w), '/nope');
   check('an unknown command is refused, not sent', /Unknown command \/nope/.test(text(w)) && calls(w, 'matrix_send').length === sends);
-  key(w, line(w), 'ArrowUp');
+  check('…and stays on the line to be put right', line(w).value === '/nope', line(w).value);
+  type(w, line(w), ''); key(w, line(w), 'ArrowUp');
   check('↑ recalls what you sent', line(w).value === '/nope');
   key(w, line(w), 'ArrowUp');
   check('and steps back through it', line(w).value === '/profile zork');
@@ -254,7 +255,7 @@ const closeTicket = async w => { const b = ticket(w) && [...ticket(w).querySelec
   await click(w, act(ev(w, '$g2'), '3 REPLIES'), 120);
   const th = words(side());
   check('a thread opens beside the channel with its replies', /THREAD/.test(th) && /Mine\. 64% and climbing\./.test(th) && /Slots sent\. Two of mine\./.test(th) && last(w, 'matrix_thread_page').args.eventId === '$g2' && !!ev(w, '$g1'), th);
-  await say(w, side().querySelector('input[aria-label="Message"]'), 'Sending two more.');
+  await say(w, side().querySelector('[aria-label="Message"]'), 'Sending two more.');
   const tr = last(w, 'matrix_thread_reply').args;
   check('a reply in the thread goes to the thread', tr.eventId === '$g2' && tr.body === 'Sending two more.' && tr.replyTo.eventId === '$t3' && tr.roomId === rid('guild'), JSON.stringify(tr));
   await click(w, d.querySelector('[aria-label="Close the thread"]'), 120);

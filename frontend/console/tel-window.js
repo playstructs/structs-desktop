@@ -73,9 +73,9 @@
     if (pid) { const r = win.live.raidBy(pid); put(topic, T.standing(pid), r ? put(el('span'), ' \u00b7 raiding ', T.place(r.planet_id)) : null); }
     else {
       const said = obj ? (obj[0] === '2' ? 'Planet channel' : 'Fleet channel') : room && room.topic ? cleanTopic(room.topic) : '', on = room ? win.hereIn(room) : null, n = room ? Number(room.members) || 0 : 0;
-      put(topic, [said, on != null ? K.num(on) + ' on the line' : n ? K.num(n) + (n === 1 ? ' member' : ' members') : ''].filter(Boolean).join(' \u00b7 '));
+      T.either(topic, [said, on != null ? K.num(on) + ' on the line' : n ? K.num(n) + (n === 1 ? ' member' : ' members') : ''].filter(Boolean));
     }
-    topic.title = topic.textContent;
+    if (pid) topic.title = topic.textContent;
     const joined = room && room.joined, shown = panelOn(), n = !pid && joined ? st.urgent : 0;
     const planet = obj && PLANET.test(obj) ? obj : obj && PLANET.test((card(obj) || {}).location || '') ? card(obj).location : pid && (card(pid) || {}).planet_id;
     const tog = verb(pid ? 'PROFILE' : 'PEOPLE' + (n && !shown ? ' \u00b7 ' + n + ' LIVE' : ''), () => { const k = pid ? 'person' : 'room'; st.panel[k] = !shown; try { localStorage.setItem('structs.console.tel-' + k, shown ? '0' : '1'); } catch (e) { /* private mode */ } panel(); head(); }, { act: 'people', on: shown });
@@ -112,7 +112,7 @@
     const [, nowBox, pinBox, hereBox] = dev.panel.children;
     if (!room || !room.joined) return fill(hereBox, T.empty('', 'Join to see who is here.'));
     peopleOf(room, hereBox, on); paintNow(room, nowBox, on);
-    win.live.pins(room).then(list => { if (on()) fill(pinBox, ...(list.length ? [T.sec('Pinned', list.length), ...list.slice(-3).reverse().map(m => { const said = K.gramsIn(String(m.body || ''), { exact: true }), n = T.press(put(el('div', 'tel-pinrow'), Object.assign(put(el('span', 'line'), said), { title: said }), meta(m.self ? 'You' : nameOf(m.sender_name || '', m.player_id))), 'Go to the pinned message: ' + said, () => win.goEvent(m.event_id)); n.dataset.pinned = m.event_id; return n; })] : [])); }).catch(() => {});
+    win.live.pins(room).then(list => { if (on()) fill(pinBox, ...(list.length ? [T.sec('Pinned', list.length), ...list.slice(-3).reverse().map(m => { const said = C.clean(m.body), n = T.press(put(el('div', 'tel-pinrow'), Object.assign(put(el('span', 'line'), said), { title: said }), meta(m.self ? 'You' : nameOf(m.sender_name || '', m.player_id))), 'Go to the pinned message: ' + said, () => win.goEvent(m.event_id)); n.dataset.pinned = m.event_id; return n; })] : [])); }).catch(() => {});
   }
   function paintNow(room, host, on) {
     win.live.now(room).then(({ rows, urgent }) => {
@@ -157,7 +157,7 @@
   /* A page takes the conversation's screen; the side screen leaves with it. */
   function page(key, draw) { st.page = key; st.room = null; st.target = null; side(false); rooms.rail(dev.rail); rooms.list(dev.side); document.title = 'Structs \u00b7 Messages';
     /* (A raid on you stands over a page as it does over a conversation.) */
-    const pin = el('div', 'tel-pins'), sheet = el('div', 'tel-pagebox'); fill(dev.main, pin, sheet); draw(sheet); if (key !== 'gate') win.live.bulletin(pin); }
+    const pin = el('div', 'tel-pins'), sheet = el('div', 'tel-pagebox'); fill(dev.main, pin, sheet); draw(sheet); if (key !== 'gate') { win.live.bulletin(pin); const at = st.ctx; readRivals().then(() => { if (at.alive() && st.page === key) win.live.bulletin(pin); }).catch(() => {}); } }
   /* What a cold open shows: your guild's own channel, and always it while you are being raided; a group picked on the
      rail opens on its most pressing conversation. */
   function first() {

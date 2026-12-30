@@ -1,6 +1,7 @@
 /* Structs Desktop — the message box: a face, one field, SEND, and what rides above it (the "/" list, the attach picker,
  * what is attached). OWNER-LOCKED: it is drawn as the owner approved it, in the Messages window and in the Console's
- * preview of an arriving message. Things may stand above it; nothing changes in it. → window.CommsComposer(c) */
+ * preview of an arriving message. Things may stand above it; nothing changes in it. (The owner's own change, 2026-12-30: the
+ * field shows words in the case they are typed, and grows with a message of several lines.) → window.CommsComposer(c) */
 (function () {
   'use strict';
   const K = window.Kit, S = window.ConsoleServices, Shell = window.Shell;
@@ -26,10 +27,10 @@
         const a = K.el('a', 'ms-cmd'); a.href = '#'; a.dataset.cmd = x.c;
         if (opts && opts.role) { a.setAttribute('role', opts.role); a.id = 'ms-cmd-' + (opts.idp || '') + x.c.slice(1); }
         a.setAttribute('aria-label', x.c + (x.arg ? ' ' + x.arg.toLowerCase() : '') + ', ' + x.say + (x.alias ? ', also ' + x.alias.join(' ') : ''));
-        const name = K.L(K.up(x.c)); name.classList.add('ms-cmd-name');
-        const arg = K.L(x.arg || '', 'hint'); arg.classList.add('ms-cmd-arg');
+        const name = K.L(x.c); name.classList.add('ms-cmd-name');
+        const arg = K.L((x.arg || '').toLowerCase(), 'hint'); arg.classList.add('ms-cmd-arg');
         const said = K.el('span', 'sui-text-tiny ms-cmd-say', x.say);
-        /* The command and what it takes read as one phrase ("/SEND PLAYER AMOUNT"), its words in the second column. */
+        /* The command and what it takes read as one phrase ("/send player amount", as it is typed), its words in the second column. */
         const key = K.el('span', 'ms-cmd-key'); put(key, name, x.arg ? arg : null);
         put(a, key, said);
         a.addEventListener('mousedown', e => e.preventDefault());
@@ -39,6 +40,63 @@
     }
     return out;
   }
+  /* The field: one line that looks as it always has, and grows line by line (to eight, less in a short window) as a message
+     does. Enter sends; Shift Enter starts a new line, carrying a bullet on; Enter inside an open ``` is a new line too. */
+  const FENCE = '```', openFence = t => (String(t).split(FENCE).length - 1) % 2 === 1, own = typeof HTMLTextAreaElement === 'function' ? Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value') : null;
+  function entry(ph) {
+    const w = inp('Message', ph, ''), i = K.el('textarea', 'ms-field');
+    i.rows = 1; i.placeholder = ph; i.setAttribute('aria-label', 'Message'); i.spellcheck = true;
+    w.field.replaceWith(i); w.field = i;
+    let wide = 0;
+    const grow = () => {
+      i.style.height = '';
+      const tall = i.scrollHeight, one = i.clientHeight;
+      if (!tall || !one) return;
+      const line = parseFloat(getComputedStyle(i).lineHeight) || 16, most = one + line * (Math.max(2, Math.min(7, Math.floor(window.innerHeight / 90))) - 1);
+      const more = tall - one > 2; if (more) i.style.height = Math.min(tall, most) + (i.offsetHeight - one) + 'px';
+      i.style.overflowY = tall > most ? 'auto' : 'hidden';
+      const bar = i.closest('.ms-bar'); if (bar) bar.classList.toggle('ms-tall', more);
+      if (tall > most && i.selectionEnd === i.value.length) i.scrollTop = i.scrollHeight;
+    };
+    /* (Words put in the field by the window size it as typed ones do.) */
+    if (own) Object.defineProperty(i, 'value', { configurable: true, get() { return own.get.call(this); }, set(v) { own.set.call(this, v); grow(); } });
+    i.addEventListener('input', grow);
+    if (typeof ResizeObserver === 'function') new ResizeObserver(() => { const now = i.clientWidth; if (now && now !== wide) { wide = now; grow(); } }).observe(w);
+    return w;
+  }
+  /* Put text over a selection as if it were typed, so Undo takes it back. */
+  function typeIn(i, text, from, to) {
+    i.focus(); i.setSelectionRange(from, to);
+    let done = false; try { done = !!document.execCommand && document.execCommand('insertText', false, text); } catch (e) { /* written below */ }
+    if (!done) { i.setRangeText(text, from, to, 'end'); i.dispatchEvent(new Event('input', { bubbles: true })); }
+  }
+  function newLine(i) {
+    const at = i.selectionStart, head = i.value.slice(0, at), from = head.lastIndexOf('\n') + 1, b = openFence(head) ? null : /^([ \t]*[-*\u2022][ \t]+)(.*)$/.exec(head.slice(from));
+    if (b && !b[2].trim() && at === i.selectionEnd) return typeIn(i, '', from, at);
+    typeIn(i, '\n' + (b ? b[1] : ''), at, i.selectionEnd);
+  }
+  /* ⌘B, ⌘I and ⌘E put a mark round what is selected (or round the caret), and take it off again. */
+  const MARK = { b: '**', i: '*', e: '`' };
+  function markUp(i, mark) {
+    let a = i.selectionStart, b = i.selectionEnd; const v = i.value, n = mark.length;
+    /* (What stands right beside: one star is italic, two bold, three both.) */
+    const before = /\**$/.exec(v.slice(0, a))[0].length, after = /^\**/.exec(v.slice(b))[0].length;
+    const has = (k, c) => (mark === '`' ? c === '`' : mark === '*' ? k % 2 === 1 : k >= 2), opened = has(before, v[a - 1]), shuts = has(after, v[b]);
+    /* Marks right round it come off; at the end of marked words, the caret steps out past the mark. */
+    if (opened && shuts) { const sel = v.slice(a, b); typeIn(i, sel, a - n, b + n); i.setSelectionRange(a - n, a - n + sel.length); return; }
+    if (a === b) { if (shuts && v.slice(v.lastIndexOf('\n', a - 1) + 1, a).includes(mark)) return void i.setSelectionRange(a + n, a + n); typeIn(i, mark + mark, a, a); i.setSelectionRange(a + n, a + n); return; }
+    /* A mark holds words, not the space beside them. */
+    while (a < b && /\s/.test(v[a])) a++; while (b > a && /\s/.test(v[b - 1])) b--;
+    if (a === b) return;
+    const sel = v.slice(a, b), lines = sel.split('\n');
+    if (lines.length > 1 && mark === '`') { typeIn(i, FENCE + '\n' + sel + '\n' + FENCE, a, b); return; }
+    /* Several lines are marked one by one, each after its bullet: a mark never runs past its line. */
+    const parts = lines.map((l, k) => /^((?:[ \t]*[-*\u2022][ \t]+)?[ \t]*)(.*?)([ \t]*)$/.exec(k || a === 0 || v[a - 1] === '\n' ? l : '\u0000' + l)).map((m, k) => (m[2][0] === '\u0000' ? ['', m[2].slice(1), m[3]] : m.slice(1)));
+    const on = t => t.length > 2 * n && t.startsWith(mark) && t.endsWith(mark), off = lines.length > 1 && parts.every(p => !p[1] || on(p[1]));
+    const said = parts.map(([pre, t, end]) => pre + (!t ? t : off ? t.slice(n, -n) : lines.length > 1 && on(t) ? t : mark + t + mark) + end).join('\n');
+    typeIn(i, said, a, b);
+    if (lines.length > 1) i.setSelectionRange(a, a + said.length); else { const p = parts[0][0].length; i.setSelectionRange(a + p + n, a + said.length - n); }
+  }
   /* The approved unfurl (one chip per object, one verb, the more menu, opened in place into its card) is drawn by
      the window's cards (tel-cards.js). */
   /* The line: a face, one field, SEND. The face is who you speak as (press it to switch). "#" in the field,
@@ -46,12 +104,12 @@
      above the line and travels in the message, where it unfurls as a row like any object named in one.
      c: {ph, small, off, commands(repaint) → rows, complete(), onSend(text), onEscape(), onSpeakAs(key), nav(hash), named()} */
   function composer(c) {
-    const field = inp('Message', c.ph || 'MESSAGE · # ATTACH · /HELP', '');
+    const field = entry(c.ph || 'Message · # attach · /help');
     css(field, { flex: '1 1 0', width: '0' });
     const i = field.field, hint = K.col(), chip = K.col(), tray = K.col(), pick = K.col(), refs = [];
     /* The palette: what "/" offers here, above the line (a list the field owns: ↑/↓ walk it, Tab and Enter take it). */
     hint.hidden = true; hint.classList.add('ms-pal'); hint.id = 'ms-pal-' + (++PAL.seq); hint.setAttribute('role', 'listbox'); hint.setAttribute('aria-label', 'Commands');
-    pick.hidden = true; css(pick, { alignSelf: 'stretch', maxHeight: '190px', overflowY: 'auto' });
+    pick.hidden = true; pick.classList.add('ms-pick'); chip.classList.add('ms-chip');
     let recall = -1, pseq = 0, first = null, byToken = false, take = null, palAt = 0, palRows = [], palOff = '';
     /* E: an amount of Alpha riding the line until SEND signs it ({amount, from}); only where the line goes to one person. */
     let pay = null;
@@ -207,19 +265,19 @@
         });
       }
       if (c.off || (!v && !refs.length)) return;
-      const cmd = /^\/(?:ref|attach)(?:\s+(.*))?$/i.exec(v);
+      const cmd = c.words && c.words() ? null : /^\/(?:ref|attach)(?:\s+(.*))?$/i.exec(v);
       if (cmd) { i.value = ''; hints(); return void picker(cmd[1] || '', false); }
       i.value = ''; recall = -1; hints(); closePick();
       if (v[0] === '/') return void c.onSend(v);
       /* What is attached travels as the ids a message already unfurls. */
-      const named = idsIn(v), body = [v].concat(refs.filter(id => !named.includes(id))).filter(Boolean).join(' ');
+      const named = idsIn(window.StructsChatText.said(v)), body = [v].concat(refs.filter(id => !named.includes(id))).filter(Boolean).join(v.includes('\n') || v.includes(FENCE) ? '\n' : ' ');
       refs.length = 0; paintTray();
       if (c.onRefs) c.onRefs([], 'sent');
       c.onSend(body);
     };
     function hints() {
       const v = i.value;
-      const tok = v[0] === '/' || c.off || c.attach === false ? null : /(?:^|\s)#([^\s#]*)$/.exec(v);
+      const tok = v[0] === '/' || c.off || c.attach === false || openFence(v) ? null : /(?:^|\s)#([^\s#]*)$/.exec(v);
       if (tok) picker(tok[1], true); else if (byToken) closePick();
       palette();
     }
@@ -261,21 +319,27 @@
     /* Escape on a picker row closes the picker alone, and the keys go back where it was opened from. */
     pick.addEventListener('keydown', e => { if (e.key === 'Escape' && !pick.hidden) { e.preventDefault(); e.stopPropagation(); const back = take && take.back; closePick(); if (back) back(); else i.focus(); } });
     i.setAttribute('aria-controls', hint.id); i.setAttribute('aria-autocomplete', 'list'); i.setAttribute('aria-expanded', 'false');
-    i.addEventListener('input', () => { if (palOff && palOff !== i.value) palOff = ''; hints(); });
+    i.addEventListener('input', () => { recall = -1; if (palOff && palOff !== i.value) palOff = ''; hints(); });
     i.addEventListener('keydown', e => {
-      const pal = !hint.hidden && palRows.length > 0;
-      if (e.key === 'Enter') { e.preventDefault(); if (pick.dataset.open === 'attach' && byToken) { if (first) choose(first); } else if (pal) takeCmd(palRows[palAt]); else submit(); }
+      /* (Enter that settles a word being composed, in Korean or Japanese, is not SEND.) */
+      if (e.isComposing || e.keyCode === 229) return;
+      const pal = !hint.hidden && palRows.length > 0, picking = pick.dataset.open === 'attach' && byToken;
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && MARK[e.key.toLowerCase()]) { e.preventDefault(); return void markUp(i, MARK[e.key.toLowerCase()]); }
+      if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && (e.shiftKey ? !pal : !pal && !picking && openFence(i.value.slice(0, i.selectionStart)))) { e.preventDefault(); return void newLine(i); }
+      if (e.key === 'Enter') { e.preventDefault(); if (picking) { if (first) choose(first); } else if (pal) takeCmd(palRows[palAt]); else submit(); }
       else if (e.key === 'Tab' && pal) { e.preventDefault(); takeCmd(palRows[palAt], true); }
       else if (e.key === 'Tab' && i.value) {
-        const v = i.value, cut = v.lastIndexOf(' ') + 1, token = v.slice(cut).toLowerCase();
-        if (!token) return;
+        /* (The word the caret is at the end of, on whichever line; "@" in front of a name stays.) */
+        const v = i.value, at = i.selectionStart, cut = /\S*$/.exec(v.slice(0, at)).index, tag = v[cut] === '@' ? '@' : '', token = v.slice(cut + tag.length, at).toLowerCase();
+        if (!token || at !== i.selectionEnd || /\S/.test(v[at] || '')) return;
         const pool = cut === 0 && v[0] === '/' ? (c.commands ? c.commands() : []).map(x => x.c) : (c.complete ? c.complete(v.slice(0, cut)) : []);
         const hit = pool.find(w => w.toLowerCase().startsWith(token) && w.toLowerCase() !== token);
         e.preventDefault();
-        if (hit) { i.value = v.slice(0, cut) + hit + ' '; hints(); }
+        if (hit) { const w = tag + hit + (v[at] === ' ' ? '' : ' '); i.value = v.slice(0, cut) + w + v.slice(at); i.setSelectionRange(cut + w.length, cut + w.length); hints(); }
       } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && pal && recall < 0) { e.preventDefault(); palAt = (palAt + (e.key === 'ArrowDown' ? 1 : palRows.length - 1)) % palRows.length; markPal(); }
-      else if (e.key === 'ArrowUp' && hub.sent.length && (recall >= 0 || !i.value)) { e.preventDefault(); recall = Math.min(hub.sent.length - 1, recall + 1); i.value = hub.sent[hub.sent.length - 1 - recall]; }
-      else if (e.key === 'ArrowDown' && recall >= 0) { e.preventDefault(); recall--; i.value = recall < 0 ? '' : hub.sent[hub.sent.length - 1 - recall]; }
+      /* (Inside a recalled message of several lines the arrows move the caret; from its first line up, or its last down, they go on.) */
+      else if (e.key === 'ArrowUp' && hub.sent.length && (recall >= 0 ? !i.value.slice(0, i.selectionStart).includes('\n') : !i.value)) { e.preventDefault(); recall = Math.min(hub.sent.length - 1, recall + 1); i.value = hub.sent[hub.sent.length - 1 - recall]; }
+      else if (e.key === 'ArrowDown' && recall >= 0 && !i.value.slice(i.selectionEnd).includes('\n')) { e.preventDefault(); recall--; i.value = recall < 0 ? '' : hub.sent[hub.sent.length - 1 - recall]; }
       else if (e.key === 'Escape') {
         if (!pick.hidden) { if (byToken) i.value = i.value.replace(/(^|\s)#[^\s#]*$/, '$1'); closePick(); e.stopPropagation(); e.preventDefault(); }
         else if (!hint.hidden) { palOff = i.value; palette(); e.stopPropagation(); e.preventDefault(); }

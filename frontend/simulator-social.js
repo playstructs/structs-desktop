@@ -504,7 +504,7 @@
       var foe = !self && isLive() && players().indexOf(m.sender) !== -1;
       var row = K.el('div', 'ln sim-msg');
       var who = self && isLive() ? 'You' : String(m.name || m.sender_name || m.sender || '');
-      row.append(api.portrait(m.pfp_attrs || null, 20), K.col(K.tight(named(who, self ? 'primary' : foe ? 'destructive' : ''), K.L(clock(m.ts) || '', 'hint')), K.T(String(m.body || ''))));
+      row.append(api.portrait(m.pfp_attrs || null, 20), K.col(K.tight(named(who, self ? 'primary' : foe ? 'destructive' : ''), K.L(clock(m.ts) || '', 'hint')), K.T(window.StructsChatText.flat(m.body))));
       return row;
     }
     function threadNodes(list, empty) {
@@ -590,7 +590,8 @@
     var chat = null;
     function composer() {
       if (!chat) {
-        var field = K.entry('Message', 'SAY SOMETHING', '');
+        var field = K.entry('Message', 'Say something', '');
+        field.classList.add('sx-said');
         field.field.id = 'match-say'; field.field.maxLength = 500; field.field.autocomplete = 'off'; field.field.spellcheck = false;
         var send = K.btn('SEND', 'primary', say);
         send.id = 'match-send';

@@ -1,0 +1,112 @@
+[
+ {
+  "say": "Hold the line on Saltmarsh.",
+  "html": "Hold the line on Saltmarsh.",
+  "flat": "Hold the line on Saltmarsh."
+ },
+ {
+  "say": "**Hold** the *line* `2-8812`",
+  "html": "<strong>Hold</strong> the <em>line</em> <code>2-8812</code>",
+  "flat": "Hold the line 2-8812"
+ },
+ {
+  "say": "***both*** and **a *b* c**",
+  "html": "<strong><em>both</em></strong> and <strong>a <em>b</em> c</strong>",
+  "flat": "both and a b c"
+ },
+ {
+  "say": "_so_ it is, snake_case_name",
+  "html": "<em>so</em> it is, snake_case_name",
+  "flat": "so it is, snake_case_name"
+ },
+ {
+  "say": "5 * 3 * 2 and 5*3*2 and 2 ** 3 ** 4",
+  "html": "5 * 3 * 2 and 5*3*2 and 2 ** 3 ** 4",
+  "flat": "5 * 3 * 2 and 5*3*2 and 2 ** 3 ** 4"
+ },
+ {
+  "say": "¯\\_(ツ)_/¯",
+  "html": "¯\\_(ツ)_/¯",
+  "flat": "¯\\_(ツ)_/¯"
+ },
+ {
+  "say": "an *open mark and `another",
+  "html": "an *open mark and `another",
+  "flat": "an *open mark and `another"
+ },
+ {
+  "say": "`**not bold**`",
+  "html": "<code>**not bold**</code>",
+  "flat": "**not bold**"
+ },
+ {
+  "say": "Bring:\n- 3 Starfighters\n* a **Tank**\n• fuel\nthen wait",
+  "html": "Bring:<ul><li>3 Starfighters</li><li>a <strong>Tank</strong></li><li>fuel</li></ul>then wait",
+  "flat": "Bring:\n• 3 Starfighters\n• a Tank\n• fuel\nthen wait"
+ },
+ {
+  "say": "-5g and -not a bullet",
+  "html": "-5g and -not a bullet",
+  "flat": "-5g and -not a bullet"
+ },
+ {
+  "say": "one\ntwo\n\nthree",
+  "html": "one<br>two<br><br>three",
+  "flat": "one\ntwo\n\nthree"
+ },
+ {
+  "say": "```x = 1```",
+  "html": "<pre><code>x = 1</code></pre>",
+  "flat": "x = 1"
+ },
+ {
+  "say": "look:\n```js\n  if (a < b) {\n    go();\n  }\n```\ndone",
+  "html": "look:<pre><code>  if (a &lt; b) {\n    go();\n  }</code></pre>done",
+  "flat": "look:\n  if (a < b) {\n    go();\n  }\ndone"
+ },
+ {
+  "say": "```\n**as typed**\n- so\n```",
+  "html": "<pre><code>**as typed**\n- so</code></pre>",
+  "flat": "**as typed**\n- so"
+ },
+ {
+  "say": "```never closed",
+  "html": "```never closed",
+  "flat": "```never closed"
+ },
+ {
+  "say": "`````` empty",
+  "html": "`````` empty",
+  "flat": "`````` empty"
+ },
+ {
+  "say": "a\n\n- b\n\nc",
+  "html": "a<ul><li>b</li></ul>c",
+  "flat": "a\n• b\nc"
+ },
+ {
+  "say": "<b>no</b> & <script>x</script>",
+  "html": "&lt;b&gt;no&lt;/b&gt; &amp; &lt;script&gt;x&lt;/script&gt;",
+  "flat": "<b>no</b> & <script>x</script>"
+ },
+ {
+  "say": "**필승** and *Ωmega*",
+  "html": "<strong>필승</strong> and <em>Ωmega</em>",
+  "flat": "필승 and Ωmega"
+ },
+ {
+  "say": "- one\n  - in\n    - deeper\n      - no further\n- two\n\t- tab",
+  "html": "<ul><li>one<ul><li>in<ul><li>deeper</li><li>no further</li></ul></li></ul></li><li>two<ul><li>tab</li></ul></li></ul>",
+  "flat": "• one\n  • in\n    • deeper\n    • no further\n• two\n  • tab"
+ },
+ {
+  "say": "  - both\n  - in\n- out",
+  "html": "<ul><li>both</li><li>in</li><li>out</li></ul>",
+  "flat": "• both\n• in\n• out"
+ },
+ {
+  "say": "- one\n    - far\n  - near",
+  "html": "<ul><li>one<ul><li>far</li></ul><ul><li>near</li></ul></li></ul>",
+  "flat": "• one\n    • far\n  • near"
+ }
+]

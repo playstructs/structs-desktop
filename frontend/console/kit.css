@@ -1011,3 +1011,18 @@ html[data-frame="lap"] .sx-dossier-hulls .t :is(th, td) { width: auto !important
 html[data-frame="lap"] .sx-dossier-hulls .t .sx-award-hull { max-width: 128px; }
 html[data-frame="lap"] .sx-dossier-hulls .t .sx-award-hull > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 html[data-frame="lap"] .sx-dossier-hulls .t :is(th, td) { padding-inline: var(--spacing-xs); }
+
+/* The message box's field (composer.js): the game's text field, its words in the case they are typed, as tall as they are. */
+.ms-field { display: block; flex: none; width: 100%; box-sizing: border-box; margin: 0; padding: var(--spacing-md) 0; border: 0 none; border-bottom: 2px solid var(--accent-secondary); border-radius: 0; resize: none; overflow: hidden;
+  background: transparent; color: var(--text-body); font: 500 8px/16px 'DirectiveZero', sans-serif; text-transform: none; text-align: left; overflow-wrap: anywhere; -webkit-appearance: none; appearance: none; }
+.ms-field::placeholder { color: var(--text-hint); }
+.ms-field:placeholder-shown { white-space: nowrap; }
+.ms-field:focus { outline: none; padding-left: 24px; border-image: url(../img/sui/form/border-image-input-text-active.png) 0 0 2 24 / 0 0 2px 24px; }
+/* (With several lines the prompt stands on the last one at its own size, rather than stretch.) */
+.ms-tall .ms-field:focus { border-image-slice: 38 0 2 24; background: url(../img/sui/form/border-image-input-text-active.png) 0 100% / 28px calc(18px + 2 * var(--spacing-md)) no-repeat; background-origin: border-box; background-clip: border-box; }
+.ms-pick { align-self: stretch; max-height: 190px; overflow-y: auto; }
+.ms-field:disabled { border-bottom-color: var(--accent-disabled); }
+.ms-field:disabled::placeholder { color: var(--accent-disabled); }
+.ms-bar.ms-tall { align-items: flex-end; }
+/* A one-line message field elsewhere (the map's, a battle's): the same words, as typed. */
+label.sui-input-text.sx-said input[type=text] { font: 500 8px/16px 'DirectiveZero', sans-serif; text-transform: none; }

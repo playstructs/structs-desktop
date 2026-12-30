@@ -29,7 +29,7 @@ const press = async (w, node, key, more, ms = 60) => { const e = new w.KeyboardE
 const go = async (w, hash, ms = 200) => { w.location.hash = hash; await settle(w, ms); };
 const room = (name, tail) => '#comms/0-1/' + enc(rid(name)) + (tail || '');
 const at = w => decodeURIComponent(w.location.hash);
-const field = w => $(w, '.tel-main input[aria-label="Message"]');
+const field = w => $(w, '.tel-main [aria-label="Message"]');
 const row = (w, n) => $(w, '.tel-side [data-room="' + rid(n) + '"]'), key = (w, k) => $(w, '.tel-railbar [data-scope="' + k + '"]');
 const tab = w => $(w, '.tel-main > .tel-tab'), act = (w, a) => $(w, '.tel-main > .tel-tab [data-act="' + a + '"]'), pane = w => $(w, '.tel-window > .tel-panel');
 const has = (n, c) => !!n && (n.classList.contains(c) || !!n.querySelector('.' + c));
@@ -280,7 +280,7 @@ const NO_RAIDS = { mcp_raids: { raids: [] } };
   check('at 1920 it stands beside the conversation from the start', !!pane(wide) && act(wide, 'people').getAttribute('aria-pressed') === 'true');
   /* A thread takes the side screen, and gives it back */
   await click(wide, $(wide, '[data-event="$g2"] .tel-replies .tel-verb'), 250);
-  check('a thread takes the side screen: its root, its replies, its own line, focused', words(pane(wide).querySelector('.tel-tab')) === 'THREAD' && !!pane(wide).querySelector('[data-event="$g2"]') && !!pane(wide).querySelector('[data-event="$t3"]') && wide.document.activeElement === pane(wide).querySelector('input[aria-label="Message"]'), words(pane(wide)).slice(0, 200));
+  check('a thread takes the side screen: its root, its replies, its own line, focused', words(pane(wide).querySelector('.tel-tab')) === 'THREAD' && !!pane(wide).querySelector('[data-event="$g2"]') && !!pane(wide).querySelector('[data-event="$t3"]') && wide.document.activeElement === pane(wide).querySelector('[aria-label="Message"]'), words(pane(wide)).slice(0, 200));
   await press(wide, wide.document.activeElement, 'Escape', null, 200);
   check('…Escape closes it, back to the people, the keys back on the conversation\'s line', words(pane(wide).querySelector('.tel-tab')) === 'PEOPLE' && wide.document.activeElement === field(wide), words(pane(wide)).slice(0, 80));
 }
@@ -373,7 +373,7 @@ const NO_RAIDS = { mcp_raids: { raids: [] } };
   await settle(c, 120);
   const o = calls(c, 'matrix_open');
   check('the Console\'s own #comms route opens the window at that conversation', o.length >= 1 && o[0].args.route === 'comms/dm/1-61', JSON.stringify(o.map(x => x.args)));
-  check('…and the Console leaves #comms (it draws no conversation)', !/^#comms/.test(c.location.hash) && !c.document.querySelector('input[aria-label="Message"]') && !c.document.querySelector('.tel-window'), c.location.hash);
+  check('…and the Console leaves #comms (it draws no conversation)', !/^#comms/.test(c.location.hash) && !c.document.querySelector('[aria-label="Message"]') && !c.document.querySelector('.tel-window'), c.location.hash);
   const before = calls(c, 'matrix_open').length;
   await click(c, c.document.getElementById('sx-messages'), 40);
   check('the message icon opens the window', calls(c, 'matrix_open').length === before + 1 && last(c, 'matrix_open').args.route === 'comms');
@@ -385,7 +385,7 @@ const NO_RAIDS = { mcp_raids: { raids: [] } };
   check('any other object opens where it is talked about, with its owner', last(c, 'matrix_open').args.route === 'comms/about/4-1/1-61');
   c.Shell.messagesDock({ roomId: rid('guild'), guildId: '0-1' }); await settle(c, 30);
   check('a channel\'s door names the account and the channel', last(c, 'matrix_open').args.route === 'comms/0-1/' + enc(rid('guild')));
-  check('no conversation is drawn beside a Console room', !c.document.getElementById('sx-dock') && !c.document.querySelector('input[aria-label="Message"]'));
+  check('no conversation is drawn beside a Console room', !c.document.getElementById('sx-dock') && !c.document.querySelector('[aria-label="Message"]'));
   const n = await boot({ hash: '#comms/0-1/' + enc(rid('guild')) + '/event/' + enc('$g1'), rooms: ['messages', 'system'], fixtures: ['messages', 'system'], merged: true });
   await settle(n, 120);
   check('a notification\'s route (a message in a channel) opens the window there', calls(n, 'matrix_open').some(x => x.args.route === 'comms/0-1/' + enc(rid('guild')) + '/event/' + enc('$g1')), JSON.stringify(calls(n, 'matrix_open').map(x => x.args)));

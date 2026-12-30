@@ -2,6 +2,7 @@
 // opens, the list as a long-lived account has it, the directory, search, a new message, finding and running a channel,
 // who you speak as, the link to the chat service, hidden names, and carrying an object to a conversation.
 // What is said inside a conversation is sx-messages. Run from the repo root: node scripts/harness-tests/sx-messages-pages.test.mjs
+import { readFileSync } from 'node:fs';
 import { bootWindow, calls, go, settle, check, done } from './_sx.mjs';
 
 const HS = 'matrix.oh.test', ME = '@1-194:' + HS, rid = n => '!' + n + ':' + HS, enc = encodeURIComponent, DAY = 86400000;
@@ -22,7 +23,8 @@ const click = async (w, node, ms) => { const f = node.closest('[tabindex], input
 const key = (w, field, k) => field.dispatchEvent(new w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
 const type = (w, field, v) => { field.value = v; field.dispatchEvent(new w.Event('input', { bubbles: true })); };
 const say = async (w, field, v, ms) => { type(w, field, v); key(w, field, 'Enter'); await settle(w, ms || 80); };
-const line = w => w.document.querySelector('.tel-main input[aria-label="Message"]');
+const KIT = readFileSync('frontend/console/kit.css', 'utf8');
+const line = w => w.document.querySelector('.tel-main [aria-label="Message"]');
 const last = (w, cmd) => calls(w, cmd).pop();
 const has = async (w, f) => { for (let n = 0; n < 40 && !f(); n++) await settle(w, 25); return !!f(); };
 const main = w => w.document.querySelector('.tel-main'), page = w => main(w).querySelector('.tel-page'), title = w => words(main(w).querySelector('.tel-tab .tel-title'));
@@ -340,7 +342,7 @@ const J = v => JSON.parse(JSON.stringify(v));
   check('an unnamed channel you were asked into is named for who asked', /^CHANNEL FROM TERN$/.test(nameOf(w, 'u5')), nameOf(w, 'u5'));
   /* a focused input is padded 24px on the left: sized by its content box it ran out under SEND */
   const i = line(w);
-  check('the message box is sized inside its own box, beside SEND', i.style.boxSizing === 'border-box' && i.style.width === '100%' && i.parentElement.style.overflow === 'hidden' && i.parentElement.nextElementSibling.textContent === 'SEND');
+  check('the message box is sized inside its own box, beside SEND', i.tagName === 'TEXTAREA' && /\.ms-field \{[^}]*width: 100%; box-sizing: border-box/.test(KIT) && i.parentElement.nextElementSibling.textContent === 'SEND');
 }
 
 /* ── The list as a long-lived account has it ─────────────────────────────── */
@@ -400,7 +402,7 @@ const J = v => JSON.parse(JSON.stringify(v));
   check('messages about a substation open the guild\u2019s channel with it attached, not an empty list', w.location.hash === '#comms/about/4-4' && row(w, 'guild').getAttribute('aria-current') === 'true' && !!tied('4-4') && words(tied('4-4')) === 'NORTH RING' && /Eyes on the shield/.test(text(w)), w.location.hash);
   w.Shell.talk('10-88'); await settle(w, 250);
   check('an object with an owner opens with its owner, attached, and says where else it can go', w.location.hash === '#comms/about/10-88' && title(w) === 'SABLE' && !!tied('10-88') && to() === 'owner:SABLE* guild:ORBITAL HYDRO', title(w) + ' ' + to());
-  check('the line is still a face, one field and SEND', main(w).querySelectorAll('input[aria-label="Message"]').length === 1 && !!act(main(w).querySelector('.tel-line'), 'SEND') && !!main(w).querySelector('.tel-line [data-speaker]'));
+  check('the line is still a face, one field and SEND', main(w).querySelectorAll('[aria-label="Message"]').length === 1 && !!act(main(w).querySelector('.tel-line'), 'SEND') && !!main(w).querySelector('.tel-line [data-speaker]'));
   await click(w, dest('guild'), 250);
   check('picking the guild\'s channel opens it with the object still attached', title(w) === 'ORBITAL HYDRO' && !!tied('10-88') && to() === 'owner:SABLE guild:ORBITAL HYDRO*' && /Eyes on the shield/.test(text(w)), title(w) + ' | ' + to());
   check('nothing was sent, made or joined by picking', sends() === n0 && !calls(w, 'matrix_dm').length && !calls(w, 'matrix_join').length);

@@ -6,7 +6,7 @@
 (function () {
   'use strict';
   const K = window.Kit, S = window.ConsoleServices, Shell = window.Shell, C = window.Comms;
-  const { ANY_ID, COMMANDS, PING_WORD, PLAYER_ID, commandOf, enc, hide, hub, identities, learnAll, memberTicket, memo, mineId, nameOf, personSaid, planetSaid, playerNames, refsFor, roomHash, roomName, say } = window.Comms;
+  const { ANY_ID, COMMANDS, PING_WORD, PLAYER_ID, clean, commandOf, enc, hide, hub, identities, learnAll, memberTicket, memo, mineId, nameOf, personSaid, planetSaid, playerNames, refsFor, roomHash, roomName, say } = window.Comms;
 
   window.CommsCommands = h => {
     const { guild, net, actor, nav, alive } = h;
@@ -175,18 +175,18 @@
           const last = h.msgs().filter(m => !m.local && !m.gone && String(m.event_id).startsWith('$')).pop();
           if (!last) throw Error('Nothing to pin.');
           await S.commsModerate({ action: 'pin', guildId: guild, roomId: room.room_id, userId: actor, eventId: last.event_id, sender: last.sender, current: alive }).then(r => { if (Array.isArray(r.pinned)) room.pinned = r.pinned; if (h.onRoom) h.onRoom(room, 'pins'); });
-          h.note('Pinned: ' + String(last.body).slice(0, 60));
+          h.note('Pinned: ' + clean(last.body).slice(0, 60));
         } else if (c === '/unpin') {
           const id = (room.pinned || [])[(room.pinned || []).length - 1], m = id && h.msgs().find(x2 => x2.event_id === id);
           if (!id) throw Error('Nothing is pinned.');
           await S.commsModerate({ action: 'unpin', guildId: guild, roomId: room.room_id, userId: actor, eventId: id, sender: m ? m.sender : null, current: alive }).then(r => { if (Array.isArray(r.pinned)) room.pinned = r.pinned; if (h.onRoom) h.onRoom(room, 'pins'); });
-          h.note('Unpinned' + (m ? ': ' + String(m.body).slice(0, 60) : '.'));
+          h.note('Unpinned' + (m ? ': ' + clean(m.body).slice(0, 60) : '.'));
         } else if (c === '/kick' || c === '/ban') {
           const p = await playerArg(rest[0]), them = await memberOf(p);
           await memberTicket(c.slice(1), guild, room, actor, them, K.up(nameOf(them.name || p.name, p.id)), rest.slice(1).join(' '));
         } else if (c === '/invite') { const p = await playerArg(rest[0], true); await window.CommsActs.invite(p.id, K.up(nameOf(p.name, p.id))); }
         else if (c === '/gkick') { const p = await playerArg(rest[0]); await window.CommsActs.guildKick(p.id, K.up(nameOf(p.name, p.id)), perm.gid); }
-        else throw Error('Unknown command ' + word + '. Try /help.');
+        else { if (h.back) h.back(text); throw Error('Unknown command ' + word + '. Try /help.'); }
       } catch (e) { if (alive()) h.note(say(e)); }
     }
     return { list: commandList, run: command };

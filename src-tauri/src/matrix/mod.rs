@@ -19,6 +19,7 @@ pub mod sim;
 pub mod ping; // P6-C
 pub mod power_ask; // G1: Ask the guild for power
 pub mod auth;
+pub mod chat_text;
 pub mod client;
 pub mod directory;
 pub mod discovery;

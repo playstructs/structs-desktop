@@ -454,6 +454,8 @@
        object new to the last few lines is drawn under them, three at most. */
     const ID_ANY = /(^|[^\w-])((?:1[01]|\d)-\d{1,9})(?![\w-])/g, ONLY = /^(?:(?:1[01]|\d)-\d{1,9}[\s,;\u00b7]*)+$/, HELD = new Set(['0', '1', '2', '4', '5', '9', '10']), KIND = ['GUILD', 'PLAYER', 'PLANET', 'REACTOR', 'SUBSTATION', 'STRUCT', 'ALLOCATION', 'INFUSION', 'ADDRESS', 'FLEET', 'OFFER', 'AGREEMENT'];
     const tried = new Set(), typeOf = id => String(id).split('-')[0];
+    /* (An id inside a code section is quoted, not named.) */
+    const words = t => window.StructsChatText.said(t);
     const everyId = t => { const out = []; let x; ID_ANY.lastIndex = 0; while ((x = ID_ANY.exec(String(t || '')))) { if (!out.includes(x[2])) out.push(x[2]); ID_ANY.lastIndex = x.index + x[0].length; } return out; };
     const bare = m => !!m && !machine(m) && !m.ping && !m.invite && !m.power_ask && !m.sim && m.kind !== 'emote' && ONLY.test(String(m.body || '').trim());
     const missing = id => (!HELD.has(typeOf(id)) || tried.has(id) ? 'NO DETAIL' : hub.refs.has(id) ? 'NOT FOUND' : 'READING');
@@ -467,8 +469,8 @@
         return ids.filter(id => !fold || !none.includes(id) || id === none[0]).map(id => (card0(id) ? object(id, m.event_id) : missUnit(fold && id === none[0] ? none : [id], m.event_id)));
       }
       const all = ctx.msgs().filter(x => x && !x.local && !machine(x)), i = all.indexOf(m), above = new Set([ctx.own()]);
-      for (let j = i - 1, n = 0; j >= 0 && n < 8 && Math.abs(Number(m.ts) - Number(all[j].ts)) < 900000; j--, n++) for (const id of idsIn(all[j].body)) above.add(id);
-      return idsIn(m.body).filter(id => !above.has(id) && card0(id)).slice(0, 3).map(id => object(id, m.event_id));
+      for (let j = i - 1, n = 0; j >= 0 && n < 8 && Math.abs(Number(m.ts) - Number(all[j].ts)) < 900000; j--, n++) for (const id of idsIn(words(all[j].body))) above.add(id);
+      return idsIn(words(m.body)).filter(id => !above.has(id) && card0(id)).slice(0, 3).map(id => object(id, m.event_id));
     }
 
     return {

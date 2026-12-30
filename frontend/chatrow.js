@@ -307,8 +307,9 @@
     } else {
       var b = el('div', 'chat-msg-body'
         + (kind === 'notice' ? ' chat-mod-notice' : kind === 'unknown' ? ' chat-mod-unknown' : ''));
-      if (opts.fill) opts.fill(b, m.body || '');
-      else b.textContent = m.body || '';
+      var said = window.StructsChatText ? window.StructsChatText.flat(m.body) : m.body || '';
+      if (opts.fill) opts.fill(b, said);
+      else b.textContent = said;
       frag.appendChild(b);
     }
 

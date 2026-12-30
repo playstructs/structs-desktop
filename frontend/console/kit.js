@@ -737,7 +737,7 @@
      (kit.css .sx-wide). Automatic, in the same pass; K.wide(node) does it for a node made out of sight. */
   let WIDE = null, WIDE_WORD = null;
   try { WIDE = new RegExp('[^\\P{L}A-Za-z\\u03b1\\u03bc\\u00b5\\u0391\\u039c]|\\p{M}', 'u'); WIDE_WORD = new RegExp('[^\\s\\u00b7,;:()\\[\\]/]*(?:[^\\P{L}A-Za-z\\u03b1\\u03bc\\u00b5\\u0391\\u039c]|\\p{M})[^\\s\\u00b7,;:()\\[\\]/]*', 'gu'); } catch (e) { WIDE = null; }
-  const SKIP_WIDE = /^(SCRIPT|STYLE|TEXTAREA|INPUT|TITLE|OPTION|SELECT)$/;
+  const SKIP_WIDE = /^(SCRIPT|STYLE|TEXTAREA|INPUT|TITLE|OPTION|SELECT|CODE)$/;
   function wide(root) {
     if (!WIDE || !root || (root.nodeType !== 1 && root.nodeType !== 3)) return root;
     if (!WIDE.test(root.nodeType === 3 ? root.nodeValue : root.textContent)) return root;
@@ -779,7 +779,7 @@
     else { const w = document.createTreeWalker(root, 4); let n; while ((n = w.nextNode())) texts.push(n); }
     for (const t of texts) {
       const p = t.parentNode;
-      if (!p || p.nodeType !== 1 || !MARKS.test(t.nodeValue) || p.classList.contains('sx-a') || p.classList.contains('sx-g') || /^(SCRIPT|STYLE|TEXTAREA|INPUT|TITLE|OPTION|SELECT)$/.test(p.tagName) || p.isContentEditable) continue;
+      if (!p || p.nodeType !== 1 || !MARKS.test(t.nodeValue) || p.classList.contains('sx-a') || p.classList.contains('sx-g') || /^(SCRIPT|STYLE|TEXTAREA|INPUT|TITLE|OPTION|SELECT|CODE)$/.test(p.tagName) || p.isContentEditable) continue;
       /* A capital Α straight after a figure or its K/M/B is the mark, upper-cased somewhere on the way here. */
       const src = gramsIn(t.nodeValue.replace(/([\d.,KMB])\u0391/g, '$1\u03b1')).replace(/(^|[^\u0370-\u03ff])\u03b1(?![\u0370-\u03ffA-Za-z])/g, '$1Alpha');
       /* Only the capitalised faces need the unit kept apart; prose (a message, a reason) keeps its own case. */

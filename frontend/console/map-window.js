@@ -1006,7 +1006,7 @@
   }
   /* The composer is built once and kept, so a repaint never throws away what is being typed. */
   const face = K.el('span', 'mw-face');
-  const field = K.entry('Message', 'MESSAGE', '', v => { msg.draft = v; });
+  const field = K.entry('Message', 'Message', '', v => { msg.draft = v; }); field.classList.add('sx-said');
   field.field.maxLength = 900;
   field.field.addEventListener('keydown', e => { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
   const sendBtn = K.btn('SEND', 'primary', send);
@@ -1026,7 +1026,7 @@
     const tag = !m.self && m.sender_tag && !(pid && hideNames()) ? K.L('[' + K.up(m.sender_tag) + ']', 'hint') : null;
     const who = K.el('span', 'sui-text-label el' + (m.self ? ' sui-text-accent' : ' sui-text-primary'), name);
     const head = K.tight(who, tag, K.sp(), Number(m.ts) > 0 ? K.L(K.ago(Number(m.ts)), 'hint') : null);
-    const text = K.P((m.kind === 'emote' ? name + ' ' : '') + String(m.body == null ? '' : m.body), m.kind === 'notice' ? 'hint' : null);
+    const text = K.P((m.kind === 'emote' ? name + ' ' : '') + window.StructsChatText.flat(m.body), m.kind === 'notice' ? 'hint' : null);
     const r = K.row(portrait(m.pfp_attrs || null, 20), K.col(head, text)); r.classList.add('mw-msg');
     if (m.event_id) r.dataset.message = m.event_id;
     return r;

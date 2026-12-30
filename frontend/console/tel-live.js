@@ -148,7 +148,7 @@
       pins(room).then(list => {
         if (at !== slot || at.dataset.pin || !alive() || win.room() !== room) return;
         const m = list[list.length - 1]; if (!m) return fill(at);
-        const said = K.gramsIn(String(m.body || ''), { exact: true }), w = el('span', 'say', said); w.title = said;
+        const said = C.clean(m.body), w = el('span', 'say', said); w.title = said;
         const row = put(el('div', 'tel-pinned'), icon('beacon'), name('PINNED'), T.colourNames(w), meta(m.self ? 'You' : nameOf(m.sender_name || '', m.player_id)), verb('GO', () => win.goEvent(m.event_id), { act: 'go', label: 'Go to the pinned message' }));
         row.dataset.pinned = m.event_id; fill(at, row);
       }).catch(() => fill(at));

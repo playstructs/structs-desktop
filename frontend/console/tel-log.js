@@ -14,12 +14,26 @@
   const full = ts => (when(ts) === hhmm(ts) ? hhmm(ts) : when(ts) + ' \u00b7 ' + hhmm(ts));
   const attr = id => String(id).replace(/["\\]/g, '');
 
-  /* A person's own words: exactly as typed (Alpha in grams), with who is named and what the game knows picked out. */
+  /* A code section, as typed: its own box, and COPY. */
+  function codeBox(text) {
+    let back = 0;
+    const v = verb('COPY', () => { try { navigator.clipboard.writeText(text); v.textContent = 'COPIED'; clearTimeout(back); back = setTimeout(() => { v.textContent = 'COPY'; }, 2000); } catch (e) { /* no clipboard */ } }, { label: 'Copy the code', act: 'copy-code' });
+    const pre = put(el('pre'), el('code', '', text)), n = put(el('div', 'tel-code'), pre, v); pre.tabIndex = 0;
+    /* A line that runs on past the edge fades there until it has been scrolled to its end. */
+    const more = () => n.classList.toggle('more', pre.scrollWidth - pre.clientWidth - pre.scrollLeft > 2);
+    pre.addEventListener('scroll', more, { passive: true });
+    if (window.ResizeObserver) new ResizeObserver(more).observe(pre);
+    return n;
+  }
+  /* A person's own words: exactly as typed (Alpha in grams), with their marks drawn (chat-text.js) and who is named and what
+     the game knows picked out. */
   function prose(text) {
     const s = el('span', 'words'), names = [...playerNames.values()].filter(n => n && n.length > 1).sort((a, b) => b.length - a.length).slice(0, 300);
     const re = names.length ? new RegExp('(@(?:' + names.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + '))(?![\\w-])', 'gi') : null;
-    const said = String(text);
-    if (!re) s.textContent = said; else said.split(re).forEach((b, i) => { if (b) s.append(i % 2 ? el('span', 'at', b) : b); });
+    const plain = t => { const said = K.gramsIn(t, { exact: true }); if (!re) return said; const n = el('span'); said.split(re).forEach((b, i) => { if (b) n.append(i % 2 ? el('span', 'at', b) : b); }); return n; };
+    s.append(window.StructsChatText.draw(text, plain, codeBox));
+    /* (A short piece of code is one word: an id never breaks at its hyphen.) */
+    for (const c of s.querySelectorAll('code')) if (c.parentNode.tagName !== 'PRE' && c.textContent.length <= 24) c.classList.add('whole');
     return T.colourNames(s);
   }
 
@@ -32,7 +46,7 @@
     const direct = () => (room && room.section === 'direct' && PLAYER_ID.test(room.player_id || '') ? room.player_id : PLAYER_ID.test(t.playerId || '') ? t.playerId : null);
     const me = () => hub.selfName || speaker().name || 'You';
 
-    const top = el('div', 'tel-subject'), jump = el('div'), list = el('div', 'tel-log'), pingSlot = el('div'), tellSlot = el('div'), typing = el('div', 'tel-typing'), line0 = el('div', 'tel-line');
+    const top = el('div', 'tel-subject'), jump = el('div'), list = el('div', 'tel-log'), pingSlot = el('div', 'tel-pingslot'), tellSlot = el('div'), typing = el('div', 'tel-typing'), line0 = el('div', 'tel-line');
     const node = put(el('div', 'tel-conv'), top, jump, list, pingSlot, tellSlot, typing, line0);
     list.setAttribute('role', 'log'); list.setAttribute('aria-label', 'Messages'); list.tabIndex = -1; typing.setAttribute('aria-live', 'polite');
     const density = () => list.classList.toggle('compact', C.density() === 'compact');
@@ -71,13 +85,13 @@
     const namedHere = () => [...new Set(msgs.slice(-40).flatMap(m => idsIn(m.body).concat(m.ping && m.ping.subject && m.ping.subject.id || [])).reverse())];
     const comp = window.CommsComposer({
       onPaid: (to, said) => offer({ key: 'send:' + to.id + ':' + said, kind: 'send', parts: [[me(), 'n', 'primary'], ['SENT', 'v'], [to.name, 'o', sideTone(to.id)], [said, 'o']], text: 'sent ' + to.name + ' ' + said }),
-      noAs: !!o.noAs, ph: o.thread ? 'REPLY' : 'MESSAGE \u00b7 # ATTACH \u00b7 /HELP', off: !!t.unavailable, commands: o.thread ? null : repaint => (commands ? commands.list(repaint) : []), onSend: submit, onSpeakAs: o.onSpeakAs, nav,
+      noAs: !!o.noAs, ph: o.thread ? 'Reply' : 'Message \u00b7 # attach \u00b7 /help', off: !!t.unavailable, commands: o.thread ? null : repaint => (commands && !editing ? commands.list(repaint) : []), words: () => !!editing, onSend: submit, onSpeakAs: o.onSpeakAs, nav,
       payTo: () => { const pid = direct(); return pid && pid !== mineId() ? { id: pid, name: nameOf(((hub.refs.get(pid) || {}).card || {}).title || (room && room.name) || pid, pid) } : null; },
       treasury: () => !!(hub.me && /^0-\d{1,9}$/.test(hub.me.guild_id || '')),
       complete: before => { const x = commandOf(String(before || '').split(/\s+/)[0]), who = x && /PLAYER/.test(x.arg) && String(before).trim().split(/\s+/).length === 1;
         return [...new Set((who ? [...playerNames.values()] : []).concat(msgs.map(m => m.sender_name).filter(Boolean), who ? [] : msgs.flatMap(m => idsIn(m.body))))]; },
       named: namedHere,
-      onEscape: () => { if (reply || editing) { reply = editing = null; comp.setChip(); return true; } return false; },
+      onEscape: () => { if (editing) { stopEdit(); return true; } if (reply) { reply = null; comp.setChip(); return true; } return false; },
       onRefs: (ids, why) => { if (o.thread || !ready) return; const c = carried(), mine = ownObject(); if (why === 'sent') hub.carry = null; else carry(ids.concat(c && mine && c.ids.includes(mine) ? [mine] : [])); routes(); },
     });
     line0.append(comp.node);
@@ -108,12 +122,14 @@
       redraw: () => { if (state === 'ok') draw(); },
     });
     const ping = T.ping({ alive, joined, thread: !!o.thread, room: () => room, own, comp, cards, net, actor, named: namedHere, slot: pingSlot });
-    if (!o.thread) commands = window.CommsCommands({ target: t, comp, cards, guild, net, actor, nav, alive, own, msgs: () => msgs, submit, note, help, ping: (k, id, n) => ping.open(k, id, n), get room() { return room; },
+    if (!o.thread) commands = window.CommsCommands({ target: t, comp, cards, guild, net, actor, nav, alive, own, msgs: () => msgs, submit, note, help, back: text => { if (!comp.field.value) comp.field.value = text; }, ping: (k, id, n) => ping.open(k, id, n), get room() { return room; },
       shared: (res, posted) => { shared.add(res.key); cards.dismiss(res); echoPost(posted, res.frame); paintTell(); }, onRoom: o.onRoom, onSpeakAs: o.onSpeakAs });
 
     /* What only you see: a refusal, or /help. The same note again replaces the last. */
     function note(text) { cue('ui.denied'); const last = notes[notes.length - 1]; if (last && !last.help && last.body === text) last.ts = Date.now(); else notes.push({ local: 'note', event_id: '~n' + (++lseq), body: text, ts: Date.now() }); draw(); }
-    function help() { notes.push({ local: 'note', help: true, event_id: '~n' + (++lseq), body: '', ts: Date.now() }); draw(); toFoot(); }
+    function help() { notes.push({ local: 'note', help: true, event_id: '~n' + (++lseq), body: '', ts: Date.now() }); draw(); toFoot();
+      /* (It opens on its first line, however long it is.) */
+      const c = [...list.querySelectorAll('[data-help]')].pop(), up = c ? list.getBoundingClientRect().top - c.getBoundingClientRect().top : 0; if (up > 0) { pinned = false; list.scrollTop -= up + 8; } }
 
     /* A room that is an object's: the object heads it. */
     function subject() {
@@ -122,7 +138,11 @@
     }
 
     /* ── What can be done to a line ───────────────────────────────────────── */
-    const startReply = m => { reply = m; editing = null; comp.setChip('REPLY TO', whoOf(m), clean(m.body), () => { reply = null; comp.setChip(); }); comp.field.focus(); };
+    /* Changing a line borrows the message box: what was being written is held, and comes back when the change is sent or left. */
+    let held = '';
+    function startEdit(m, text) { if (!editing) held = comp.field.value; editing = m; reply = null; comp.field.value = text; comp.setChip('EDITING', m.sender_name, clean(m.body), stopEdit); comp.field.focus(); }
+    function stopEdit() { if (!editing) return; editing = null; comp.field.value = held; held = ''; comp.setChip(); }
+    const startReply = m => { stopEdit(); reply = m; comp.setChip('REPLY TO', whoOf(m), clean(m.body), () => { reply = null; comp.setChip(); }); comp.field.focus(); };
     async function react(m, k, on) {
       if (m.reacting) return;
       m.reacting = true;
@@ -149,9 +169,9 @@
       if (joined() && !o.thread && o.onThread) talk.push(['combat-log', 'OPEN THREAD', () => o.onThread(m)]);
       if (joined()) talk.push(['add', 'REACT', () => reactMenu(anchor, m)]);
       if (room && room.can_pin_messages === true) { const on = (room.pinned || []).includes(m.event_id); keep.push(['beacon', on ? 'UNPIN' : 'PIN', () => moderate(m, on ? 'unpin' : 'pin')]); }
-      if (mine && ['text', 'emote'].includes(m.kind)) keep.push(['edit', 'EDIT', () => { editing = m; reply = null; comp.field.value = m.body; comp.setChip('EDITING', m.sender_name, m.body, () => { editing = null; comp.field.value = ''; comp.setChip(); }); comp.field.focus(); }]);
+      if (mine && ['text', 'emote'].includes(m.kind)) keep.push(['edit', 'EDIT', () => startEdit(m, m.body)]);
       keep.push(['copy', 'COPY WORDS', () => { try { navigator.clipboard.writeText(String(m.body || '')); } catch (e) { /* no clipboard */ } }]);
-      if (mine || (room && room.can_redact_others === true)) end.push(['close', 'DELETE', () => Shell.ticket({ title: 'Delete message', verb: 'DELETE', tone: 'destructive', rows: [['from', whoOf(m)], ['sent', when(m.ts)], ['in', roomName(room)]], note: String(m.body).slice(0, 120),
+      if (mine || (room && room.can_redact_others === true)) end.push(['close', 'DELETE', () => Shell.ticket({ title: 'Delete message', verb: 'DELETE', tone: 'destructive', rows: [['from', whoOf(m)], ['sent', when(m.ts)], ['in', roomName(room)]], note: (t => (t.length > 120 ? t.slice(0, 119) + '\u2026' : t))(clean(m.body)),
         sign: () => S.commsModerate({ action: 'remove', guildId: guild, roomId: room.room_id, userId: actor, eventId: m.event_id, sender: m.sender, current: alive }) }).then(ok => { if (ok && alive()) { m.kind = 'notice'; m.body = 'message removed'; m.gone = true; draw(); } }), 'trouble']);
       T.menu(anchor, [talk, keep, end], { end: true, label: 'Message from ' + whoOf(m), onClose: () => anchor.closest('.tel-msg') && anchor.closest('.tel-msg').classList.remove('held') });
       const row = anchor.closest('.tel-msg'); if (row && T.menuOpen()) row.classList.add('held');
@@ -195,7 +215,7 @@
       if (m.local === 'play') return T.play(m.play, m.parts, m.verb ? m.verb() : null);
       if (m.local === 'note') return m.help ? helpCard(m) : put(el('div', 'tel-note'), meta('Only you see this'), el('span', '', m.body));
       if (m.gone || (m.kind === 'notice' && m.body === 'message removed')) return T.play('note', [['transmission withdrawn', 'v'], clock]);
-      if (m.kind === 'emote' && m.local !== 'echo') { const s = String(m.body || '').trim(); return T.play(emoteKind(s), [m.self && !PAST.test(s) ? [nameOf(m.sender_name || pid, pid), 'n', 'primary'] : playName(m, pid), [s, 'v'], clock]); }
+      if (m.kind === 'emote' && m.local !== 'echo') { const s = clean(m.body); return T.play(emoteKind(s), [m.self && !PAST.test(s) ? [nameOf(m.sender_name || pid, pid), 'n', 'primary'] : playName(m, pid), [s, 'v'], clock]); }
       if (m.power_ask && m.power_ask.kind === 'ask' && room) return cards.askLine(m);
       if (m.power_ask && m.power_ask.kind === 'done') {
         const ask = msgs.find(x => x.event_id === m.power_ask.ask), mw = ask && ask.power_ask ? (Number(ask.power_ask.short_mw) > 0 ? ask.power_ask.short_mw : ask.power_ask.need_mw) : 0;
@@ -230,7 +250,7 @@
         put(body, put(el('div', 'who'), who('tel-name'), !m.self && m.sender_tag && !C.hidden() ? T.tag(K.up(m.sender_tag)) : null, m.admin ? T.tag('ADMIN') : null, clock, m.mentions_me && !m.self ? meta('names you', 'you') : null));
       }
       put(n, time);
-      if (m.reply_to && (m.reply_sender || m.reply_excerpt)) { const q = el('div', 'quote', (m.reply_sender ? T.cased(nameOf(m.reply_sender)) + ': ' : '') + K.gramsIn(m.reply_excerpt || '', { exact: true })); q.title = q.textContent; put(body, q); }
+      if (m.reply_to && (m.reply_sender || m.reply_excerpt)) { const q = put(el('div', 'quote'), el('span', '', (m.reply_sender ? T.cased(nameOf(m.reply_sender)) + ': ' : '') + clean(m.reply_excerpt || '').replace(/\s+/g, ' '))); q.title = q.textContent; put(body, q); }
       /* What it carries is drawn first: a message that is only a battle, a ping or ids is said by its card. */
       const carries = [];
       if (m.mxc) carries.push(media(m));
@@ -241,7 +261,8 @@
       carries.push(...cards.chips(m));
       const raw = m.sim || (m.mxc && rawFile(m.body)) || m.invite || cards.bare(m) ? '' : m.ping ? (m.ping.kind === 'rally' ? String(m.ping.note || '').trim() : '') : String(m.body == null ? '' : m.body).trim();
       const p = el('p', '', null); put(p, who('cn'));
-      if (raw) put(p, prose(K.gramsIn(raw, { exact: true }))); else if (!carries.filter(Boolean).length) put(p, el('span', 'quiet', m.kind === 'image' ? 'Image' : 'No words'));
+      if (/\n/.test(raw) || window.StructsChatText.parse(raw).some(b => b.t !== 'p')) n.classList.add('many');
+      if (raw) put(p, prose(raw)); else if (!carries.filter(Boolean).length) put(p, el('span', 'quiet', m.kind === 'image' ? 'Image' : 'No words'));
       if (m.edited) put(p, el('span', 'tel-edited', 'edited'));
       if (!raw && carries.filter(Boolean).length) p.classList.add('wordless');
       put(body, p, ...carries, reactions(m));
@@ -257,7 +278,8 @@
       const cmd = c => T.press(put(el('a', 'cmd'), put(el('span', 'c'), el('span', 'tel-fig press', c.c), c.arg ? el('span', 'arg', ' ' + c.arg.toLowerCase()) : null), el('span', 'say', c.say)), c.c + ' ' + c.say, () => { comp.field.value = c.c + (c.arg ? ' ' : ''); comp.field.dispatchEvent(new Event('input', { bubbles: true })); comp.field.focus(); });
       const col = (label, ...kids) => put(el('div', 'col'), el('div', 'tel-sec', label), ...kids);
       const keys = [['\u2318K', 'Find a channel'], ['ALT \u2191 \u2193', 'Channel up or down'], ['ALT SHIFT \u2193', 'Next unread channel'], ['ESC', 'Close, then mark read']].map(([k, s]) => put(el('div', 'cmd'), el('span', 'c', k), el('span', 'say', s)));
-      return put(f, put(el('div', 'top'), T.title('Commands'), meta('Only you see this'), menuMark('Close the command list', () => { notes.splice(notes.indexOf(m), 1); draw(); }, 'close')), put(el('div', 'cols'), ...[...groups].map(([g, cs]) => col(g, ...cs.map(cmd))), col('KEYS', ...keys)));
+      const how = [['**bold**', '\u2318B'], ['*italic*', '\u2318I'], ['`code`', '\u2318E'], ['```', 'A code section, to the next ```'], ['- ', 'A bullet, at the start of a line'], ['SHIFT ENTER', 'New line']].map(([k, s]) => put(el('div', 'cmd'), el('span', 'c', k), el('span', 'say', s)));
+      return put(f, put(el('div', 'top'), T.title('Commands'), meta('Only you see this'), menuMark('Close the command list', () => { notes.splice(notes.indexOf(m), 1); draw(); }, 'close')), put(el('div', 'cols'), ...[...groups].map(([g, cs]) => col(g, ...cs.map(cmd))), col('WRITING', ...how), col('KEYS', ...keys)));
     }
 
     /* ── Folds: what a room does without anyone speaking is one line ───────── */
@@ -454,14 +476,15 @@
     }
     function submit(text, kind) {
       if (!kind) { hub.sent.push(text); if (hub.sent.length > 50) hub.sent.shift(); }
-      if (text[0] === '/' && commands && !kind) return void commands.run(text);
+      /* (While a message is being changed, whatever is on the line is its words.) */
+      if (text[0] === '/' && commands && !kind && !editing) return void commands.run(text);
       if (editing) {
-        const m = editing; editing = null; comp.setChip();
+        const m = editing; stopEdit();
         return void S.commsModerate({ action: 'edit', guildId: guild, roomId: room.room_id, userId: actor, eventId: m.event_id, sender: m.sender, kind: m.kind, body: text, current: alive })
-          .then(() => { m.body = text; m.edited = true; m.refusal = ''; }, e => { m.refusal = say(e); }).then(() => alive() && draw());
+          .then(() => { const n = msgs.find(x => x.event_id === m.event_id) || m; n.body = text; n.edited = true; n.refusal = ''; }, e => { (msgs.find(x => x.event_id === m.event_id) || m).refusal = say(e); if (alive() && !editing) startEdit(m, text); }).then(() => alive() && draw());
       }
       const echo = { local: 'echo', event_id: '~' + (++lseq), body: text, ts: Date.now(), self: true, sender: actor, sender_name: me(), player_id: speaker().id || undefined, kind: kind === 'emote' ? 'emote' : 'text', state: 'sending', reply: reply ? { event_id: reply.event_id, sender: reply.sender, body: reply.body } : null };
-      if (reply) { echo.reply_to = reply.event_id; echo.reply_sender = reply.sender_name; echo.reply_excerpt = clean(reply.body).slice(0, 80); }
+      if (reply) { echo.reply_to = reply.event_id; echo.reply_sender = reply.sender_name; echo.reply_excerpt = clean(reply.body).slice(0, 300); }
       reply = null; comp.setChip(); newAt = null; pinned = true; landing = null;
       msgs.push(echo);
       deliver(echo);
@@ -498,6 +521,16 @@
     subject();
     if (room && (joined() || at || o.thread)) loadTimeline(); else { state = 'ok'; draw(); unfurl(); }
 
+    /* What was half written here is still here when you come back to it (this window only; nothing is stored). */
+    const draftKey = [guild, actor, o.thread || (room && room.room_id) || t.playerId || t.objectId || ''].join('|');
+    /* (With what it was for: the message it answers, or the one being changed.) */
+    { const d = hub.drafts.get(draftKey); hub.drafts.delete(draftKey);
+      if (d) { comp.field.value = d.text; if (d.reply) startReply(d.reply); if (d.edit) startEdit(d.edit.m, d.edit.text); } }
+    const keepDraft = () => {
+      const text = editing ? held : comp.field.value, d = { text: text.trim() && text[0] !== '/' ? text : '', reply, edit: editing ? { m: editing, text: comp.field.value } : null };
+      if (d.text || d.edit || (d.reply && text.trim())) hub.drafts.set(draftKey, d);
+    };
+
     /* Saying you are writing: refreshed while you type, stopped when the field goes quiet or empties. */
     let typingAt = 0, typingQuiet = 0, typingTo = null;
     const typingSay = on => { const core = window.__TAURI__ && window.__TAURI__.core; if (core && core.invoke && typingTo) core.invoke('matrix_typing', { guildId: typingTo.guild, roomId: typingTo.room, typing: on, expectedActor: typingTo.actor }).catch(() => {}); };
@@ -522,6 +555,6 @@
       draft: text => { const v = comp.field.value; comp.field.value = (v ? v.replace(/\s*$/, '') + ' ' : '') + String(text || '') + ' '; comp.field.focus(); },
       attach: id => comp.attach(id), offer, share: paintTell, goEvent,
       plays: l => { plays = Array.isArray(l) ? l : []; if (Date.now() - openedAt < 4000) for (const p of plays) drew.add(p.event_id); if (state !== 'reading') draw(); },
-      destroy() { typingStop(); dead = true; stop(); hub.viewing.delete(node); if (grow) grow.disconnect(); for (const h of timers) clearTimeout(h); } };
+      destroy() { keepDraft(); typingStop(); dead = true; stop(); hub.viewing.delete(node); if (grow) grow.disconnect(); for (const h of timers) clearTimeout(h); } };
   };
 })();
