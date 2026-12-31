@@ -104,7 +104,7 @@ const MEMBER = (id, name, state) => ({ user_id: '@' + id + ':' + HS, name, playe
   const w = await win({ hash: room('crew'), fix: W, ms: 400 }), t = $(w, '.tel-main > .tel-tab .topic');
   check('topic: it drops its server\'s address ("Public chat for OrbitalHydro / crew.oh.energy"), then says how many are on the line; whole on hover', words(t) === 'Public chat for OrbitalHydro · 4 on the line' && t.title === t.textContent, words(t));
   const clean = w.TelWindow.cleanTopic;
-  check('topic: links, servers and room addresses go; words with dots stay', clean('See https://x.test/rules first') === 'See first' && clean('Ops #ops:matrix.oh.test') === 'Ops' && clean('v0.3 notes · Dockside. Bring water.') === 'v0.3 notes · Dockside. Bring water.', [clean('See https://x.test/rules first'), clean('Ops #ops:matrix.oh.test'), clean('v0.3 notes · Dockside. Bring water.')].join(' | '));
+  check('topic: links, servers and room addresses go; words with dots stay', clean('See https://x.test/rules first') === 'See first' && clean('Ops #ops:matrix.oh.test') === 'Ops' && clean('Help and support \u2014 https://x.test') === 'Help and support' && clean('v0.3 notes · Dockside. Bring water.') === 'v0.3 notes · Dockside. Bring water.', [clean('See https://x.test/rules first'), clean('Ops #ops:matrix.oh.test'), clean('v0.3 notes · Dockside. Bring water.')].join(' | '));
   const n = await win({ hash: room('wing'), ms: 300 });
   check('topic: none → just the count', /^\d[\d,]* (on the line|members?)$/.test(words($(n, '.tel-main > .tel-tab .topic'))), words($(n, '.tel-main > .tel-tab .topic')));
   const d = await win({ hash: '#comms/dm/1-61', fix: W, ms: 400 });

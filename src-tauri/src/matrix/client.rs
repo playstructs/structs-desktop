@@ -1805,8 +1805,12 @@ fn render_event(ev: &Value, gs: &GuildState, room_id: &str, me: &str) -> Option<
                     .get("displayname")
                     .and_then(|n| n.as_str())
                     .unwrap_or("");
-                if old_name != new_name && !new_name.is_empty() {
-                    ("event", format!("is now known as {}", new_name))
+                // The line begins with the name they go by NOW, so what it has
+                // to add is the one they went by before: "X is now known as X"
+                // said nothing. Self-chosen, so sanitized like any name.
+                let was_called = super::identity::sanitize(old_name);
+                if old_name != new_name && !new_name.is_empty() && !was_called.is_empty() && was_called != target() {
+                    ("event", format!("was known as {}", was_called))
                 } else {
                     // A new picture, or nothing this client can see. Not a
                     // line anyone wants in a conversation.
@@ -7242,10 +7246,11 @@ mod tests {
             render(member(Some(("join", "JPEG")), "join", "JPEG", "@1-61:h", "@1-61:h")),
             None
         );
-        // A rename says what happened rather than pretending they arrived.
+        // A rename says what happened rather than pretending they arrived, and
+        // by the OLD name: the row is headed by the new one.
         assert_eq!(
             render(member(Some(("join", "JPEG")), "join", "Netlag", "@1-61:h", "@1-61:h")),
-            Some("is now known as Netlag".to_string())
+            Some("was known as JPEG".to_string())
         );
         // Actually arriving still reads as arriving.
         assert_eq!(

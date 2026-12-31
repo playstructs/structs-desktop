@@ -172,7 +172,7 @@ const again = async w => { w.Tel.facts._memo.clear(); w.Tel.facts.bump(); await 
   check('a substation with no name of its own is STATION 4-1 as in the Console, never a bare 4-1, the kind said once', name(st) === 'STATION 4-1' && !/STATION/.test(read(st)), words(st));
   check('…OPEN opens it', (await click(w, vb(st)), routes(w).at(-1) === 'lab/dossier/4-1'), routes(w).join());
   check('an offer whose seller has no name is OFFER 10-1 (never 1-170\'S OFFER 10-1)', name(of) === 'OFFER 10-1' && !/'S OFFER/.test(words(of)), words(of));
-  check('…priced in its own whole coin, for a day: one 1 KW step at 1 base unit a block is 0.016364 BLEEP, never 0', read(of) === '1.0KW FOR A DAY · 0.016364 BLEEP · YOU HAVE 0 BLEEP' && toned(chip(of), 'YOU HAVE 0 BLEEP', 'trouble'), read(of));
+  check('…priced in its own whole coin, for a day: one 1 KW step at 1 base unit a block is 0.016364 BLEEP, never 0', read(of) === 'YOU HAVE 0 BLEEP · 0.016364 A DAY' && toned(chip(of), 'YOU HAVE 0 BLEEP', 'trouble'), read(of));
   check('…a guild\'s token you do not hold shuts RENT before anything is signed, and says why', vb(of).getAttribute('aria-disabled') === 'true' && /You have 0 BLEEP, it costs 0\.016364 BLEEP/.test(vb(of).title), vb(of).outerHTML);
   const oc = await unfold(w, 'k14', '10-1');
   check('…opened: whose it is, the steps it sells in, its price for a kilowatt a day, what you hold', fact(oc, 'seller') === '1-170' && fact(oc, 'on offer') === '1.0KW TO 3.0MW' && fact(oc, 'steps') === '1.0KW' && fact(oc, 'a kW a day') === '0.0163 BLEEP' && fact(oc, 'you have') === '0 BLEEP' && words(plan(oc)) === 'RENT 1.0KW FOR A DAY · 0.016364 BLEEP', words(body(oc)));
@@ -300,7 +300,7 @@ const RICH = { terminal_energy: { player_id: '1-194', substation: { id: '4-1', c
 
   /* More than you hold. */
   const wp = await open(), poor = () => unit(wp, 'k6', '10-31');
-  check('a rent you cannot pay: the chip says why in words (YOU HAVE 5g, yellow), RENT is shut and opens no ticket', read(poor()) === '250W FOR 14 H 43 MIN · 2,500g · YOU HAVE 5g' && toned(chip(poor()), 'YOU HAVE 5g', 'trouble') && vb(poor()).getAttribute('aria-disabled') === 'true' && /You have 5g/.test(vb(poor()).title) && (await click(wp, vb(poor()), 120), !ticket(wp)), words(poor()));
+  check('a rent you cannot pay: the chip says why in words (YOU HAVE 5g, yellow), RENT is shut and opens no ticket', read(poor()) === 'YOU HAVE 5g · 2,500g FOR 14 H 43 MIN' && toned(chip(poor()), 'YOU HAVE 5g', 'trouble') && vb(poor()).getAttribute('aria-disabled') === 'true' && /You have 5g/.test(vb(poor()).title) && (await click(wp, vb(poor()), 120), !ticket(wp)), words(poor()));
   await unfold(wp, 'k6', '10-31', 200);
   check('…and so does the card, its keycap shut (our trouble: yellow, never red)', fact(poor(), 'you have') === '5g' && factTone(poor(), 'you have') === 'trouble' && plan(poor()).getAttribute('aria-disabled') === 'true' && /You have 5g/.test(plan(poor()).title), words(body(poor())));
 

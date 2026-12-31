@@ -34,6 +34,7 @@
       ["run_at_risk", "Run about to break", "Orders and signing", "Work · Proofs", "oa", "oa", "", "alert.low"],
       ["day_short", "Day too short for its steps", "Orders and signing", "Work · Proofs", "oa", "oa", "", "alert.low"],
       ["depot_power", "Fleet Depot short of power", "Power and guild", "Guild · Depot", "oa", "oa", "", "alert.low"],
+      ["reactor_jailed", "Reactor jailed", "Power and guild", "Energy · Capacity", "oan", "oan", "", "alert.low"],
       ["mention_direct", "Mention or Direct", "Comms and system", "Comms · the room", "oa", "o", "", "alert.chime"],
       ["system_degraded", "System degraded", "Comms and system", "System · Status", "oaf", "oaf", "", null],
     ].map(([row, label, group, opens, may, on, locked, cue]) => ({ row, label, group, opens, cue, mute_until_ms: null, dests: Object.fromEntries([['os', 'o'], ['alert', 'a'], ['needs', 'n'], ['feed', 'f'], ['hud', 'h']].map(([d, c]) => [d, { on: on.includes(c), allowed: may.includes(c), locked: locked.includes(c) }])) })), cues: [{ id: 'alert.alarm', label: 'Alarm' }, { id: 'alert.chime', label: 'Chime' }, { id: 'alert.hit', label: 'Hit' }, { id: 'alert.low', label: 'Low' }], permission: true },

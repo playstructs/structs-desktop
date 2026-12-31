@@ -65,7 +65,7 @@
   /* ── The conversation's tab ───────────────────────────────────────────── */
   /* A topic as people wrote it, less any address in it (a link, a server, a room's address) and the mark it leaves. */
   const cleanTopic = t => String(t || '').replace(/https?:\/\/\S+/gi, ' ').replace(/(^|\s)[#!@+][^\s:]+:[a-z0-9.-]+\.[a-z]{2,}\S*/gi, ' ').replace(/(^|\s)(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/\S*)?(?=\s|$|[,;)])/gi, ' ')
-    .replace(/\s*[\/|\u00b7:;,-]+\s*$/, '').replace(/^\s*[\/|\u00b7:;,-]+\s*/, '').replace(/\s*([\/|])\s*(?=[\/|]|$)/g, '').replace(/\s{2,}/g, ' ').trim();
+    .replace(/\s*[\/|\u00b7:;,\u2013\u2014-]+\s*$/, '').replace(/^\s*[\/|\u00b7:;,\u2013\u2014-]+\s*/, '').replace(/\s*([\/|])\s*(?=[\/|]|$)/g, '').replace(/\s{2,}/g, ' ').trim();
   const personOf = () => { const r = win.room(); return (r && r.section === 'direct' && r.player_id) || (st.target && st.target.playerId) || ''; };
   function head() {
     const room = win.room(), t = st.target || {}, pid = personOf(), obj = room && !C.hidden() ? aboutOf(room) : t.objectId || '', held = dev.head.contains(document.activeElement) ? document.activeElement.dataset.act : '';

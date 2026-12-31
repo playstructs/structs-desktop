@@ -123,7 +123,7 @@ const parts = w => $$(w, '[data-at^="part "]').map(say);
 // ── Settings: alerts ──
 {
   const w = await at('#settings/settings');
-  check('Settings opens on Alerts: every event there is, with where it reaches you', /19 events/.test(text(w)) && $$(w, '.sy-er[data-row]').length === 19 && /Last dayDesktopIn the appNeeds youFeedOver the gameSound/.test(text(w)), text(w).slice(150, 500));
+  check('Settings opens on Alerts: every event there is, with where it reaches you', /20 events/.test(text(w)) && $$(w, '.sy-er[data-row]').length === 20 && /Last dayDesktopIn the appNeeds youFeedOver the gameSound/.test(text(w)), text(w).slice(150, 500));
   check('each event says how often it happened in the last day', /Raid on us1/.test(say($(w, '[data-row="raid_on_us"]'))) && /Member offline—/.test(say($(w, '[data-row="member_offline"]'))));
   check('a place an event may not go has no box', !field(w, 'Raid on us, Over the game') && !!field(w, 'Raid on us, Desktop'));
   await flip(w, 'Raid end · ours, Desktop'); check('one box saves that one place, with what it was', same(last(w, 'mcp_notify_route_edit'), { row: 'raid_end_ours', edits: { os: { before: false, after: true } } }), JSON.stringify(last(w, 'mcp_notify_route_edit')));

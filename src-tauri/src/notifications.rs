@@ -408,6 +408,8 @@ pub const ROUTES: &[RouteRow] = &[
         allowed: &["os", "alert"], defaults: &["os", "alert"], locked: &[], cue: Some("alert.low") },
     RouteRow { key: "depot_power", label: "Fleet Depot short of power", group: "Power and guild", opens: "Guild · Depot",
         allowed: &["os", "alert"], defaults: &["os", "alert"], locked: &[], cue: Some("alert.low") },
+    RouteRow { key: "reactor_jailed", label: "Reactor jailed", group: "Power and guild", opens: "Energy · Capacity",
+        allowed: &["os", "alert", "needs"], defaults: &["os", "alert", "needs"], locked: &[], cue: Some("alert.low") },
     // Comms and system
     RouteRow { key: "mention_direct", label: "Mention or Direct", group: "Comms and system", opens: "Comms · the room",
         allowed: &["os", "alert"], defaults: &["os"], locked: &[], cue: Some("alert.chime") },
@@ -826,7 +828,7 @@ mod route_tests {
                 assert!(CUES.iter().any(|(k, _)| *k == c), "{} cue {c} is not offered", r.key);
             }
         }
-        assert_eq!(ROUTES.len(), 19);
+        assert_eq!(ROUTES.len(), 20);
     }
 
     #[test]
@@ -906,7 +908,7 @@ mod route_tests {
     fn the_table_json_names_every_cell() {
         let j = routes_json(&RouteConfig::default(), 0.0);
         let rows = j["rows"].as_array().unwrap();
-        assert_eq!(rows.len(), 19);
+        assert_eq!(rows.len(), 20);
         assert_eq!(j["groups"].as_array().unwrap().len(), 4);
         let raid = &rows[0];
         assert_eq!(raid["label"], "Raid on us");

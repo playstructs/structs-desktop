@@ -327,6 +327,8 @@ const J = v => JSON.parse(JSON.stringify(v));
   check('a second, empty conversation with one player is folded under QUIET', !row(w, 'sable2') && /Quiet ?2/.test(words(quiet())) && quiet().getAttribute('aria-expanded') === 'false', quiet() && words(quiet()));
   await click(w, quiet());
   check('two conversations with one player are told apart by when they were made, on the title, never as a note beside the name', /^MADE [A-Z]{3} \d{1,2}$/.test(hint(w, 'sable')) && /MADE [A-Z]{3} \d{1,2}/.test(hint(w, 'sable2')) && hint(w, 'sable') !== hint(w, 'sable2') && words(row(w, 'sable2')) === 'SABLE', hint(w, 'sable') + ' / ' + hint(w, 'sable2'));
+  { const said = Object.assign({}, act1, { [twin.room_id]: { last_ts: Date.now() - 9 * DAY, last_talk_ts: 0 } }), w9 = await open({ hash: room('tern'), fix: list(Object.values(R).concat([twin]), { activity: said }) });
+    check('…and folded too when it holds only who joined, while the first was spoken in', act1[R.sable.room_id].last_talk_ts > 0 && !row(w9, 'sable2') && !!row(w9, 'sable')); }
   check('two players with one name are told apart by id', /1-61/.test(hint(w, 'tern')) && /1-9914/.test(hint(w, 'sable3')), hint(w, 'tern') + ' / ' + hint(w, 'sable3'));
   check('a conversation with a name of its own carries no such note', hint(w, 'cluster') === '');
 

@@ -37,7 +37,7 @@ for (const m of rs.matchAll(/const (\w+): &\[&str\] = &\[([^\]]*)\];/g)) consts[
 const list = (v) => (consts[v.trim()] ? consts[v.trim()] : [...v.matchAll(/"([a-z]+)"/g)].map((x) => x[1]));
 const RUST = [...rs.matchAll(/RouteRow \{ key: "([a-z_]+)", label: "([^"]+)", group: "([^"]+)", opens: "([^"]+)",\s*allowed: ([^,]+?|&\[[^\]]*\]), defaults: (&\[[^\]]*\]|\w+), locked: (&\[[^\]]*\]), cue: (None|Some\("([^"]+)"\)) \}/g)]
   .map((m) => [m[1], m[2], m[3], m[4], list(m[5]), list(m[6]), list(m[7]), m[9] || null]);
-check('Rust lists 19 rows in four groups', RUST.length === 19 && new Set(RUST.map((r) => r[2])).size === 4, RUST.length);
+check('Rust lists 20 rows in four groups', RUST.length === 20 && new Set(RUST.map((r) => r[2])).size === 4, RUST.length);
 const RCUES = [...rs.slice(rs.indexOf('pub const CUES')).split('];')[0].matchAll(/\("([a-z_.]+)", "([^"]+)"\)/g)].map((m) => [m[1], m[2]]);
 
 const sample = readFileSync(resolve(repo, 'scripts', 'console-fixtures', 'system.js'), 'utf8');

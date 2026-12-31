@@ -318,6 +318,7 @@ i.tel-glyph { flex: none; font-smooth: never; -webkit-font-smoothing: none; }
 /* The commands read as they are typed, in the line's own face. */
 #tel .tel-line .ms-pal :is(.ms-cmd-group, .ms-cmd-name, .ms-cmd-arg, .ms-cmd-say) { font: 500 calc(16px / var(--sx-scale)) / calc(24px / var(--sx-scale)) var(--tel-said); text-transform: none; -webkit-font-smoothing: none; }
 #tel .tel-line :is(.ms-pick, .ms-chip) :is(.sui-text-label, .sui-text-tiny, .sui-text-small, .sx-el) { font: 500 calc(16px / var(--sx-scale)) / calc(24px / var(--sx-scale)) var(--tel-said); -webkit-font-smoothing: none; }
+#tel .tel-line .ms-pal .ms-cmd.sx-on { box-shadow: none; }
 #tel .tel-line .ms-pal .ms-cmd-name { color: var(--tel-press); }
 #tel .tel-line .ms-pal .ms-cmd-arg { color: var(--tel-hint); }
 #tel .tel-line .ms-pal :is(.ms-cmd-say, .ms-cmd-group) { color: var(--tel-quiet); }
@@ -327,7 +328,7 @@ i.tel-glyph { flex: none; font-smooth: never; -webkit-font-smoothing: none; }
 #tel .tel-to { display: flex; align-items: center; gap: var(--tel-3); }
 
 /* ── Readouts ─────────────────────────────────────────────────────────── */
-.tel-unit { max-width: 660px; margin-top: var(--tel-2); }
+.tel-unit { max-width: 720px; margin-top: var(--tel-2); }
 .tel-log > .tel-unit { max-width: none; margin-top: 0; }
 .tel-subject .tel-unit { max-width: none; margin: var(--tel-3) var(--tel-4) 0; }
 .tel-chip { display: flex; align-items: center; gap: var(--tel-3); height: 36px; padding: 0 var(--tel-2); background: var(--tel-raised); box-shadow: inset 0 0 0 1px var(--tel-edge); }

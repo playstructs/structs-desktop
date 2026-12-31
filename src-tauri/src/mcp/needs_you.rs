@@ -134,10 +134,12 @@ impl NeedKind {
             NeedKind::Unguarded => Some("struct_unguarded"),
             NeedKind::Join => Some("join_request"),
             NeedKind::Dark => Some("member_offline"),
+            // Its infusion makes nothing from that block, and the routes it fed fall.
+            NeedKind::ReactorJailed => Some("reactor_jailed"),
             NeedKind::RaidAdvise | NeedKind::Agent | NeedKind::Rally | NeedKind::WarPlan | NeedKind::Invite => None,
             // E (app round 5): always shown.
             NeedKind::RentEnding | NeedKind::OverPower | NeedKind::WentOff | NeedKind::CmdShipDown | NeedKind::StructsLost
-            | NeedKind::Drained | NeedKind::ReactorJailed | NeedKind::ChainInvite | NeedKind::PowerAsk => None,
+            | NeedKind::Drained | NeedKind::ChainInvite | NeedKind::PowerAsk => None,
         }
     }
 }
@@ -1272,7 +1274,7 @@ fn fire_new(rows: &[NeedRow], lines: &[StatusLine]) {
     };
     for r in fresh {
         let Some(row) = r.kind.route() else { continue };
-        let os_here = matches!(row, "struct_unguarded" | "member_offline");
+        let os_here = matches!(row, "struct_unguarded" | "member_offline" | "reactor_jailed");
         let words = format!("{} · {}", r.title, r.reason);
         let cause = format!("{}@{}", r.key, now_millis() as u64);
         crate::notifications::fire(row, &cause, &words, Some(&r.subject.id), os_here);
@@ -2627,6 +2629,7 @@ mod tests {
         assert_eq!(NeedKind::Response.route(), Some("raid_on_us"));
         assert_eq!(NeedKind::Join.route(), Some("join_request"));
         assert_eq!(NeedKind::Dark.route(), Some("member_offline"));
+        assert_eq!(NeedKind::ReactorJailed.route(), Some("reactor_jailed"));
         assert_eq!(NeedKind::Unguarded.route(), Some("struct_unguarded"));
         assert_eq!(NeedKind::RaidAdvise.route(), None);
         let mut rows = join_rows(&[GuildAsks { guild: "0-12".into(), asks: vec![("1-1".into(), "Saltglass".into(), None)], ..Default::default() }]);

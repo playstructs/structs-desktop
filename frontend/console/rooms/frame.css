@@ -845,7 +845,9 @@ html[data-tall="short"] .jb-cf small { display: none; }
 .eg-lr.wr-on { border-color: var(--accent-destructive); background: var(--surface-player-highlight); }
 .eg-lr > .fr-n { text-align: end; }
 .eg-say { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--spacing-md); min-width: 0; }
-.eg-steps { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+/* A line that has no room goes whole: it wraps out of sight, never sliced. */
+.eg-steps { display: flex; flex-flow: column wrap; min-height: 0; overflow: hidden; }
+.eg-steps > * { flex: none; width: 100%; }
 .eg-step { display: flex; gap: var(--spacing-md); min-width: 0; }
 .eg-step > :last-child { flex: none; }
 .eg-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-md); margin-top: auto; padding-bottom: var(--spacing-md); }

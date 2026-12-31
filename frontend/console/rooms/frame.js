@@ -270,7 +270,7 @@
   /* An Order that reports a count every scan is one line for the half hour, added up; a count of nothing is not news. */
   const FOLD_MS = 1800000, COUNT = /^((?:[a-z]+ )?)(\d[\d,]*)( [^\d]+)$/i;
   /* "3 shot" once two lines of one are added up is "3 shots". */
-  const ONE = /^ (shot|raid|proof|struct|ship|planet|player|replicant|step|target|try)s?\b/i, many1 = (t, v) => t.replace(ONE, (m, w) => ' ' + (v === 1 ? w : /y$/.test(w) ? w.slice(0, -1) + 'ies' : w + 's'));
+  const ONE = /^ (shot|raid|proof|struct|ship|planet|player|replicant|step|target|try)(?:\(e?s\)|s\b|\b)/i, many1 = (t, v) => t.replace(ONE, (m, w) => ' ' + (v === 1 ? w : /y$/.test(w) ? w.slice(0, -1) + 'ies' : w + 's'));
   function fold(list) {
     const out = [], open = new Map();
     for (const x of list) {

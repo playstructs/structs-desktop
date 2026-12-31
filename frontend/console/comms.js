@@ -361,6 +361,8 @@
     if (live && live.fresh) return '';
     /* Empty: nothing heard in it at all, or a room with no name and nobody else in it that no person spoke in. */
     if (!Object.keys(hub.activity || {}).length) return '';
+    /* A second conversation with one player, where only the first was ever spoken in. */
+    if (room.section === 'direct' && room.player_id && !talkAt(room) && hub.rooms.some(q => q !== room && q.joined && q.section === 'direct' && q.player_id === room.player_id && talkAt(q))) return 'empty';
     return !heardAt(room) || (!talkAt(room) && !named(room) && !room.canonical_alias && !room.invited_by && !(Number(room.members) > 1)) ? 'empty' : '';
   }
   /* The conversation Messages opens on: one that named you, one with unread, the one a person spoke in last,

@@ -24,6 +24,13 @@ await sign(w, 'STOP IT');
 check('network: and signs that one, against its preview', same(last(w, 'mcp_grid_act'), { act: 'stop', args: { allocation: '6-3' }, reviewed: KEY }), JSON.stringify(last(w, 'mcp_grid_act')));
 w.close();
 {
+  /* A route that fell and can't be put back: whose power ran out, and how much fell. */
+  const seen = await at('#energy'), over = JSON.parse(JSON.stringify(seen.__FIX__.mcp_power_overview)), me = over.player_id; seen.close();
+  const fell = source => at('#energy/network', { mcp_power_overview: { ...over, gone: [{ id: '6-77', source, destination: '4-12', power_mw: 990000000, at_ms: Date.now() - 6e5 }], grid: { ...over.grid, sources: (over.grid.sources || []).filter(q => q.id !== source) } } });
+  w = await fell('1-9001'); check("network: a lost route from another account says its source is short, not you", /1 FELL/.test(text(w)) && /990(\.0)?KW\. Its source has none to spare/i.test(text(w)) && !/You have none/i.test(text(w)) && off(spot(w, 'put')), text(w).slice(-300)); w.close();
+  w = await fell(me); check('network: …and one of your own says you are', /You have none to spare/i.test(text(w)), text(w).slice(-300)); w.close();
+}
+{
   w = await at('#energy/network', { mcp_power_overview: refuse('the grid was not read') });
   check('network: a grid that was not read says so, never zero', /THE GRID WAS NOT READ/i.test(text(w)) && !/\b0W\b/.test(text(w)), text(w).slice(0, 300)); w.close();
 }

@@ -193,6 +193,8 @@ const say = n => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
   check('an Order that counts every scan is one line for the half hour, added up', out.length === 3 && out[0].words === '5 posts set · 1 moved', JSON.stringify(out.map(x => x.words)));
   check('…a count of nothing is not news, and an older half hour keeps its own line', !out.some(x => /raids/.test(x.words)) && out[2].words === '4 posts set', JSON.stringify(out.map(x => x.words)));
   check('…and the line it was given is not changed', out[1].words === 'Bolo joined');
+  const say = l => f(l).map(x => w.ConsoleFrame.plural(x.words)).join(' | ');
+  check('…and an open plural is closed once, by the sum', say([line(1, 'started 12 step(s)', 'harvest'), line(3, 'started 1 step(s)', 'harvest')]) === 'started 13 steps' && say([line(1, 'started 1 step(s)', 'harvest')]) === 'started 1 step', say([line(1, 'started 12 step(s)', 'harvest'), line(3, 'started 1 step(s)', 'harvest')]));
   w.close();
 }
 {
