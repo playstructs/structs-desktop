@@ -50,7 +50,7 @@
   }
   /* A screen's own watch: these readings now and again while it is open, and the shared state. */
   function follow(ctx, names, paint) {
-    const f = () => { if (ctx.alive()) paint(); };
+    const f = () => Live.calm(f, () => { if (ctx.alive()) paint(); });
     told.add(f);
     const off = Live.watch(() => { derived = {}; if (names.includes('hulls') && !data.hulls.at && !document.hidden && Live.rows()) read('hulls'); f(); }), size = () => setTimeout(f, 0);
     const ask = () => { if (!document.hidden) for (const n of names) if (n !== 'hulls' || Live.rows()) read(n); };

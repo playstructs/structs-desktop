@@ -189,12 +189,58 @@ pub fn get() -> NotifyConfig {
 /// player never asked to silence is noise, but one they DID ask for and never
 /// receive is a bug they cannot see.
 pub fn is_on(channel: &str) -> bool {
-    let on = match CONFIG.read() {
-        Ok(c) => c.enabled && *c.channels.get(channel).unwrap_or(&true),
-        Err(_) => true,
-    };
-    // P6-S: the routing table's OS column (and a row's mute) rules too.
-    on && channel_routed_os(channel)
+    // A copy, not the lock: the table's first read takes this lock itself.
+    channel_on(&get(), &route_cfg(), channel) && channel_routed_os(channel)
+}
+
+/// Pure: the master switch, then the channel's own older flag. Once its row's
+/// Desktop box has been set, the box alone decides: a flag no screen shows must
+/// not overrule the one the player can see.
+fn channel_on(cfg: &NotifyConfig, routes: &RouteConfig, channel: &str) -> bool {
+    let boxed = row_of_channel(channel).and_then(|r| routes.rows.get(r)).is_some_and(|c| c.dests.contains_key("os"));
+    cfg.enabled && (boxed || *cfg.channels.get(channel).unwrap_or(&true))
+}
+
+/// Pure: carry the older per-channel flags into the table, so a box shows what
+/// happens. A row whose channels all agree takes that answer; a row they are
+/// split over is left to the flags. `only` limits it to the rows of a change;
+/// without it (at launch) a box already set is kept.
+fn carry_channels(cfg: &NotifyConfig, routes: &mut RouteConfig, only: Option<&[&str]>) {
+    for row in ROUTES {
+        let mine: Vec<&str> = CHANNELS.iter().map(|c| c.0).filter(|c| row_of_channel(c) == Some(row.key)).collect();
+        let flags: Vec<bool> = mine.iter().map(|c| *cfg.channels.get(*c).unwrap_or(&true)).collect();
+        if mine.is_empty() {
+            continue;
+        }
+        let all_off = flags.iter().all(|on| !on);
+        match only {
+            None => {
+                let set = routes.rows.get(row.key).is_some_and(|c| c.dests.contains_key("os"));
+                if all_off && !set {
+                    routes.rows.entry(row.key.to_string()).or_default().dests.insert("os".into(), false);
+                }
+            }
+            Some(changed) if mine.iter().any(|c| changed.contains(c)) => {
+                let cell = routes.rows.entry(row.key.to_string()).or_default();
+                if all_off || flags.iter().all(|on| *on) {
+                    cell.dests.insert("os".into(), !all_off);
+                } else {
+                    cell.dests.remove("os");
+                }
+            }
+            Some(_) => {}
+        }
+    }
+}
+
+/// The table after `channels` were switched the older way (agents, scripts).
+fn follow_channels(cfg: &NotifyConfig, channels: &[&str]) {
+    if let Ok(mut r) = ROUTE_CFG.write() {
+        carry_channels(cfg, &mut r, Some(channels));
+        if !cfg!(test) {
+            crate::mcp::config_store::save_config(ROUTES_FILE, &*r);
+        }
+    }
 }
 
 fn save(cfg: &NotifyConfig) {
@@ -222,6 +268,9 @@ pub fn set_channel(key: &str, on: bool) -> Result<(), String> {
     };
     c.channels.insert(key.to_string(), on);
     save(&c);
+    let now = c.clone();
+    drop(c);
+    follow_channels(&now, &[key]);
     Ok(())
 }
 
@@ -243,6 +292,9 @@ pub fn set_group(group: &str, on: bool) -> usize {
         c.channels.insert((*k).to_string(), on);
     }
     save(&c);
+    let now = c.clone();
+    drop(c);
+    follow_channels(&now, &keys);
     keys.len()
 }
 
@@ -381,6 +433,8 @@ pub const ROUTES: &[RouteRow] = &[
         allowed: &["os", "alert", "needs", "feed"], defaults: &["os", "needs", "feed"], locked: &[], cue: Some("alert.hit") },
     RouteRow { key: "raid_end_ours", label: "Raid end · ours", group: "Raids", opens: "Map · Planet",
         allowed: NO_NEEDS_HUD, defaults: &["feed"], locked: &[], cue: None },
+    RouteRow { key: "fleet_moves", label: "Fleet arrived or left", group: "Raids", opens: "Map · Planet",
+        allowed: &["os"], defaults: &["os"], locked: &[], cue: None },
     // Power and guild
     RouteRow { key: "power_used", label: "Power used ≥ 90%", group: "Power and guild", opens: "Energy · Power",
         allowed: ALL5, defaults: &["os", "alert", "needs", "feed", "hud"], locked: &[], cue: Some("alert.low") },
@@ -388,6 +442,17 @@ pub const ROUTES: &[RouteRow] = &[
         allowed: &["os", "alert", "needs", "feed"], defaults: &["needs", "feed"], locked: &[], cue: None },
     RouteRow { key: "join_request", label: "Join request", group: "Power and guild", opens: "Guild · Members",
         allowed: &["os", "alert", "needs", "feed"], defaults: &["os", "alert", "needs", "feed"], locked: &[], cue: Some("alert.chime") },
+    RouteRow { key: "capacity", label: "Capacity changed", group: "Power and guild", opens: "Energy · Capacity",
+        allowed: &["os"], defaults: &["os"], locked: &[], cue: None },
+    // Alpha and structs: desktop banners only, raised by the game window.
+    RouteRow { key: "sent", label: "Alpha sent", group: "Alpha and structs", opens: "You · History",
+        allowed: &["os"], defaults: &["os"], locked: &[], cue: None },
+    RouteRow { key: "received", label: "Alpha received", group: "Alpha and structs", opens: "You · History",
+        allowed: &["os"], defaults: &["os"], locked: &[], cue: None },
+    RouteRow { key: "struct_work", label: "Build, mine or refine started", group: "Alpha and structs", opens: "Map · Planet",
+        allowed: &["os"], defaults: &["os"], locked: &[], cue: None },
+    RouteRow { key: "struct_status", label: "Struct changed state", group: "Alpha and structs", opens: "Map · Planet",
+        allowed: &["os"], defaults: &["os"], locked: &[], cue: None },
     // Orders and signing (the key `seat_hold` is kept: saved settings name it)
     RouteRow { key: "order_blocked", label: "Order blocked", group: "Orders and signing", opens: "Armada · the Order",
         allowed: &["os", "alert", "feed", "hud"], defaults: &["feed", "hud"], locked: &[], cue: None },
@@ -415,6 +480,8 @@ pub const ROUTES: &[RouteRow] = &[
         allowed: &["os", "alert"], defaults: &["os"], locked: &[], cue: Some("alert.chime") },
     RouteRow { key: "system_degraded", label: "System degraded", group: "Comms and system", opens: "System · Status",
         allowed: NO_NEEDS_HUD, defaults: &["os", "alert", "feed"], locked: &[], cue: None },
+    RouteRow { key: "update", label: "App update", group: "Comms and system", opens: "System · Health",
+        allowed: &["os"], defaults: &["os"], locked: &[], cue: None },
 ];
 
 /// The cues a row may bind (sound-catalogue.js mount ids; `alert.alarm` … `alert.low` are
@@ -430,8 +497,8 @@ pub const CUES: &[(&str, &str)] = &[
 ];
 
 /// Which OS channel (the older per-event switches above) belongs to which
-/// row. A channel with no row (fleet moves, industry, ledger) is ruled by
-/// its own switch only.
+/// row. Every channel has one: a banner with no box in the table is a banner
+/// the player cannot turn off.
 pub fn row_of_channel(channel: &str) -> Option<&'static str> {
     Some(match channel {
         "raid_status" | "struct_attack" | "combat_alert" | "team_threat" => "raid_on_us",
@@ -439,6 +506,13 @@ pub fn row_of_channel(channel: &str) -> Option<&'static str> {
         "guild_membership" => "join_request",
         "comms_dm" | "comms_mention" => "mention_direct",
         "watchdog" => "system_degraded",
+        "fleet_arrive" | "fleet_depart" => "fleet_moves",
+        "struct_block_build_start" | "struct_block_ore_mine_start" | "struct_block_ore_refine_start" => "struct_work",
+        "struct_status" => "struct_status",
+        "capacity" => "capacity",
+        "sent" => "sent",
+        "received" => "received",
+        "update" => "update",
         _ => return None,
     })
 }
@@ -473,7 +547,13 @@ pub struct RouteConfig {
 const ROUTES_FILE: &str = "notify_routes.json";
 
 static ROUTE_CFG: LazyLock<RwLock<RouteConfig>> = LazyLock::new(|| {
-    RwLock::new(if cfg!(test) { RouteConfig::default() } else { crate::mcp::config_store::load_config(ROUTES_FILE) })
+    RwLock::new(if cfg!(test) {
+        RouteConfig::default()
+    } else {
+        let mut c: RouteConfig = crate::mcp::config_store::load_config(ROUTES_FILE);
+        carry_channels(&get(), &mut c, None);
+        c
+    })
 });
 
 fn route_cfg() -> RouteConfig {
@@ -828,7 +908,7 @@ mod route_tests {
                 assert!(CUES.iter().any(|(k, _)| *k == c), "{} cue {c} is not offered", r.key);
             }
         }
-        assert_eq!(ROUTES.len(), 20);
+        assert_eq!(ROUTES.len(), 27);
     }
 
     #[test]
@@ -901,15 +981,43 @@ mod route_tests {
         assert_eq!(row_of_channel("raid_status"), Some("raid_on_us"));
         assert_eq!(row_of_channel("comms_dm"), Some("mention_direct"));
         assert_eq!(row_of_channel("watchdog"), Some("system_degraded"));
-        assert_eq!(row_of_channel("fleet_arrive"), None);
+        assert_eq!(row_of_channel("no_such_channel"), None);
+    }
+
+    #[test]
+    fn every_banner_has_a_box_that_turns_it_off() {
+        for (key, _, _) in CHANNELS {
+            let row = row_of_channel(key).and_then(route_row).unwrap_or_else(|| panic!("'{key}' has no row"));
+            assert!(row.allowed.contains(&"os") && row.defaults.contains(&"os"), "{key}");
+            let mut routes = RouteConfig::default();
+            apply_set(&mut routes, row.key, "os", Some(false), None, None, 0.0).unwrap();
+            assert!(!dest_on(&routes, row, "os"), "{key}");
+        }
+    }
+
+    #[test]
+    fn the_box_the_player_sees_overrules_the_older_flag() {
+        let old: NotifyConfig = serde_json::from_value(json!({ "channels": { "comms_dm": false, "comms_mention": false, "raid_status": false } })).unwrap();
+        let mut routes = RouteConfig::default();
+        carry_channels(&old, &mut routes, None);
+        let (mention, raid) = (route_row("mention_direct").unwrap(), route_row("raid_on_us").unwrap());
+        assert!(!dest_on(&routes, mention, "os"), "a row all of whose flags are off opens with its box off");
+        assert!(dest_on(&routes, raid, "os") && !channel_on(&old, &routes, "raid_status") && channel_on(&old, &routes, "struct_attack"));
+        apply_set(&mut routes, "mention_direct", "os", Some(true), None, None, 0.0).unwrap();
+        carry_channels(&old, &mut routes, None);
+        assert!(channel_on(&old, &routes, "comms_dm") && dest_on(&routes, mention, "os"), "ticked again, it sends again, and a relaunch keeps it");
+        let off = NotifyConfig { enabled: false, ..old.clone() };
+        assert!(!channel_on(&off, &routes, "comms_dm"), "the master switch still rules");
+        carry_channels(&old, &mut routes, Some(&["comms_dm"]));
+        assert!(!dest_on(&routes, mention, "os"), "a flag set the older way moves the box");
     }
 
     #[test]
     fn the_table_json_names_every_cell() {
         let j = routes_json(&RouteConfig::default(), 0.0);
         let rows = j["rows"].as_array().unwrap();
-        assert_eq!(rows.len(), 20);
-        assert_eq!(j["groups"].as_array().unwrap().len(), 4);
+        assert_eq!(rows.len(), 27);
+        assert_eq!(j["groups"].as_array().unwrap().len(), 5);
         let raid = &rows[0];
         assert_eq!(raid["label"], "Raid on us");
         assert_eq!(raid["dests"]["hud"]["allowed"], false);

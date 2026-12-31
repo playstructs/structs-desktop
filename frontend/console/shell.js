@@ -186,7 +186,8 @@
     let v = 'medium';
     try { if (next && TEXT_SIZES.includes(next)) localStorage.setItem(TEXT_KEY, next); v = localStorage.getItem(TEXT_KEY) || 'medium'; } catch (e) { v = next || 'medium'; }
     if (!TEXT_SIZES.includes(v)) v = 'medium';
-    document.documentElement.dataset.text = v;
+    /* Only when it changes: writing the same word again still wakes the frame, which fits itself and redraws the room. */
+    if (document.documentElement.dataset.text !== v) document.documentElement.dataset.text = v;
     if (next) window.dispatchEvent(new Event('resize'));
     return v;
   }

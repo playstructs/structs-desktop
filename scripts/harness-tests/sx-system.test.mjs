@@ -123,7 +123,13 @@ const parts = w => $$(w, '[data-at^="part "]').map(say);
 // ── Settings: alerts ──
 {
   const w = await at('#settings/settings');
-  check('Settings opens on Alerts: every event there is, with where it reaches you', /20 events/.test(text(w)) && $$(w, '.sy-er[data-row]').length === 20 && /Last dayDesktopIn the appNeeds youFeedOver the gameSound/.test(text(w)), text(w).slice(150, 500));
+  check('Settings opens on Alerts: every event there is, with where it reaches you', /27 events/.test(text(w)) && $$(w, '.sy-er[data-row]').length === 27 && /Last dayDesktopIn the appNeeds youFeedOver the gameSound/.test(text(w)), text(w).slice(150, 500));
+  /* A browser clicks what the press started on: these two are what a real mouse needs, and `flip` never asked. */
+  const Live = w.ConsoleLive || w.Live, still = field(w, 'Raid on us, Desktop'), press = (n, type) => n.dispatchEvent(new w.Event(type, { bubbles: true }));
+  await new Promise(r => setTimeout(r, 400)); check('the page keeps its boxes while nothing changes', still.isConnected && field(w, 'Raid on us, Desktop') === still);
+  press(still, 'pointerdown'); await Live.poke('needs'); await Live.poke('war'); const kept = still.isConnected;
+  press(still, 'pointerup'); await new Promise(r => setTimeout(r, 60)); check('news that comes in mid-press waits for the release, then is drawn', kept && !still.isConnected && field(w, 'Raid on us, Desktop').checked, kept + ' ' + still.isConnected);
+  check('every banner the app can raise has its box', ['Fleet arrived or left', 'Capacity changed', 'Alpha sent', 'Alpha received', 'Build, mine or refine started', 'Struct changed state', 'App update'].every(n => field(w, n + ', Desktop')));
   check('each event says how often it happened in the last day', /Raid on us1/.test(say($(w, '[data-row="raid_on_us"]'))) && /Member offline—/.test(say($(w, '[data-row="member_offline"]'))));
   check('a place an event may not go has no box', !field(w, 'Raid on us, Over the game') && !!field(w, 'Raid on us, Desktop'));
   await flip(w, 'Raid end · ours, Desktop'); check('one box saves that one place, with what it was', same(last(w, 'mcp_notify_route_edit'), { row: 'raid_end_ours', edits: { os: { before: false, after: true } } }), JSON.stringify(last(w, 'mcp_notify_route_edit')));

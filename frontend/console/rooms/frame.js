@@ -167,7 +167,7 @@
 
     window.addEventListener('resize', fitScale); window.addEventListener('resize', () => { if (P && $('fr-now')) roomFor(); });
     window.addEventListener('sx-pref', () => paintBar());
-    new MutationObserver(fitScale).observe(document.documentElement, { attributes: true, attributeFilter: ['data-text'] });
+    new MutationObserver(l => { if (l.some(m => m.oldValue !== document.documentElement.dataset.text)) fitScale(); }).observe(document.documentElement, { attributes: true, attributeOldValue: true, attributeFilter: ['data-text'] });
     fitScale();
     document.addEventListener('keydown', onKey);
     Live.watch(() => paint());

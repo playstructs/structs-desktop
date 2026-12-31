@@ -57,7 +57,7 @@
     }
     /* These readings now and again while this screen is open, and the shared state. */
     function follow(ctx, names, paint) {
-      const f = () => { if (ctx.alive()) paint(); }, size = () => setTimeout(f, 0), ask = () => { if (!document.hidden && ctx.alive()) for (const n of names) get(n); };
+      const f = () => Live.calm(f, () => { if (ctx.alive()) paint(); }), size = () => setTimeout(f, 0), ask = () => { if (!document.hidden && ctx.alive()) for (const n of names) get(n); };
       told.add(f);
       const off = Live.watch(f), beat = setInterval(ask, 1000);
       window.addEventListener('fr-size', size); document.addEventListener('visibilitychange', ask);

@@ -36,9 +36,25 @@
   const watchers = new Set(), flying = new Map(), again = new Set();
   let timers = [], on = false, cache = {};
 
+  /* A press lands on what it started on: a control redrawn between the press and the release is a new one, and the
+     browser drops the click. So nothing is redrawn while a button or the space bar is down; it follows on release.
+     A press held longer than a second and a half (a drag, a release outside the window) stops holding. */
+  const kept = new Map();
+  let down = 0;
+  function calm(key, f) { if (down) kept.set(key, f); else f(); }
+  function release() {
+    if (!down) return;
+    clearTimeout(down); down = 0;
+    const L = [...kept.values()]; kept.clear();
+    for (const f of L) { try { f(); } catch (e) { console.error(e); } }
+  }
+  const press = () => { clearTimeout(down); down = setTimeout(release, 1500); }, lift = () => { if (down) setTimeout(release, 0); };
+  for (const [name, f] of [['pointerdown', press], ['pointerup', lift], ['pointercancel', lift], ['keydown', e => { if (e.key === ' ' && !e.repeat) press(); }], ['keyup', e => { if (e.key === ' ') lift(); }]]) window.addEventListener(name, f, true);
+  window.addEventListener('blur', lift);
+
   function tell(what) {
     cache = {};
-    for (const f of [...watchers]) { try { f(state, what); } catch (e) { console.error(e); } }
+    calm('live ' + what, () => { for (const f of [...watchers]) { try { f(state, what); } catch (e) { console.error(e); } } });
   }
   function poke(name) {
     if (!READS[name]) return Promise.resolve();
@@ -197,7 +213,7 @@
   const rows = () => { const v = state.roster.v; return v && Array.isArray(v.rows) && (v.rows.length || num(v.refreshed_at_ms) !== 0) ? v.rows : null; };
   const empty = () => new Set([...state.races].filter(([, r]) => r.v && r.v.raider === null && r.at > state.raids.at).map(x => x[0]));
   const Live = {
-    state, poke,
+    state, poke, calm,
     watch(f) { watchers.add(f); start(); return () => watchers.delete(f); },
     rows,
     sum: () => memo('sum', () => (rows() ? sum(rows()) : null)),
