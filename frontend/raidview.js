@@ -803,6 +803,12 @@
    * they are to the viewer (`player` = yours or your guild's, `enemy` = anyone
    * else's). The board itself is never mirrored: the owner stays on the left. */
   var sideTheme = { def: 'player', atk: 'enemy' };
+  /* The theme of whatever stands on a side of the board: by relation in the map
+   * window, by the side itself elsewhere. */
+  function themeOf(side) {
+    var attacker = side === 'attacker';
+    return WIN ? sideTheme[attacker ? 'atk' : 'def'] : attacker ? 'enemy' : 'player';
+  }
   /* Who the window says is looking (`{id, name, pfp}`, given only on a planet
    * that is not theirs) and what each Player Chunk's portrait is called. */
   var winViewer = null, winSays = {};
@@ -1651,7 +1657,7 @@
     if (wrap) {
       // In the map window the bracket is by relation (yours and your guild's
       // friendly, anyone else's enemy); elsewhere by the side of the board.
-      var hostile = WIN ? sideTheme[s.side === 'attacker' ? 'atk' : 'def'] === 'enemy' : s.side === 'attacker';
+      var hostile = themeOf(s.side) === 'enemy';
       var ring = el('div', 'rv-focus-ring map-tile-selection-tile ' + (hostile ? 'rv-enemy focus-enemy' : 'rv-friendly focus-friendly'));
       wrap.appendChild(ring);
     }
@@ -2215,7 +2221,7 @@
       // real height, or it grows down over the bar it was put above.
       placePopover();
     });
-    openPopover('deploy:' + tile.key, 'Deploy · ' + ambit, body, tile.side === 'attacker' ? 'enemy' : 'player');
+    openPopover('deploy:' + tile.key, 'Deploy · ' + ambit, body, themeOf(tile.side));
   }
   /* The Consume Alpha form, as a popover: an amount in Alpha (whole units,
    * as the game's stepper takes) and a send door. The chain takes ualpha,
@@ -2238,7 +2244,7 @@
         { expect: function () { return false; } });
     });
     body.appendChild(go);
-    openPopover('infuse:' + s.id, 'Consume Alpha', body, s.side === 'attacker' ? 'enemy' : 'player');
+    openPopover('infuse:' + s.id, 'Consume Alpha', body, themeOf(s.side));
     setTimeout(function () { try { input.focus(); input.select(); } catch (e) { /* not focusable yet */ } }, 0);
   }
   /* One popover at a time: the cheatsheet frame (sui.css's own), fixed,

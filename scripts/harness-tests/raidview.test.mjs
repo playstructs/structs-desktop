@@ -1430,6 +1430,37 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
         && [...left.children].map((n) => n.id || n.className).join() === 'sui-panel-edge-left,sui-panel-chunk,rv-def-connector,rv-def-chunk,sui-panel-edge-right'
         && [...right.children].map((n) => n.id || n.className).join() === 'sui-panel-edge-left,rv-atk-chunk,rv-atk-connector,sui-panel-chunk,sui-panel-edge-right'
         && doc.getElementById('rv-hud-br').classList.contains('hidden'));
+    // Raiding: your own bar is teal on the raider's side, and so is what opens from it (the game's cheatsheets
+    // take the theme of the bar around them, webapp 2906e95b).
+    {
+      const raider = snap5.raider_id;
+      snap5.raiding_fleet = '9-88'; snap5.raider_id = '1-999999';
+      S5.controlled = { [snap5.owner]: true, '1-999999': true };
+      const open = async (key) => {
+        R5().clearSelection(); // a click on the selected tile would deselect it
+        R5()._tileAnchors()[key].dispatchEvent(new w5.MouseEvent('click', { bubbles: true }));
+        const door = doc.querySelector('#rv-hud a[data-action="deploy_menu"]');
+        if (!door) return 'no door on ' + key;
+        const bar = door.closest('.sui-panel'), hold = door.getAttribute('data-sui-theme');
+        door.click();
+        const pop = doc.getElementById('rv-picker');
+        const themes = [bar, pop].map((n) => (/sui-theme-(\w+)/.exec((n && n.className) || '') || [])[1]);
+        doc.dispatchEvent(new w5.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await wait(20); // the type list arrives after the frame
+        return [themes[0], hold, themes[1]].join();
+      };
+      const free = (re) => Object.keys(R5()._tileAnchors()).find((k) => re.test(k) && !R5()._tileAnchors()[k].querySelector('.rv-struct, [data-struct]'));
+      const theirs = free(/^fleet\|attacker/), owners = free(/^plan\|/);
+      R5().setSides({ def: 'enemy', atk: 'player' });
+      let got = await open(theirs);
+      check('raiding: the bar, its cheatsheet and the Deploy popover are all yours on the raider\'s side', got === 'player,player,player', got);
+      got = await open(owners);
+      check('…and all the enemy\'s on the owner\'s', got === 'enemy,enemy,enemy', got);
+      R5().setSides({ def: 'player', atk: 'enemy' });
+      got = await open(owners) + ' ' + await open(theirs);
+      check('…and the other way round on your own planet', got === 'player,player,player enemy,enemy,enemy', got);
+      snap5.raider_id = raider;
+    }
     snap5.raiding_fleet = keep.fleet; S5.raidingFleet = keep.live; S5.controlled = keep.controlled;
     R5().setSides({ def: 'player', atk: 'enemy' });
     R5().selectStruct(mine.id);
