@@ -16,7 +16,8 @@ const routerSrc = read('structs-webapp/src/js/framework/MenuPageRouter.js')
   .replace(/^import .*$/m, "const MENU_PAGE_ROUTER_MODES = { DEFAULT: 'DEFAULT', PREVIEW: 'PREVIEW' };")
   .replace('export class', 'window.MenuPageRouter = class');
 const offSrc = read('structs-webapp/src/js/sui/SUIOffcanvas.js')
-  .replace(/^import .*$/m, 'class SUIFeature {}')
+  .replace(/^import .*SUIFeature.*$/m, 'class SUIFeature {}')
+  .replace(/^import .*Events"?;$/m, "const EVENTS = { OFFCANVAS_CLOSED: 'OFFCANVAS_CLOSED' };")
   .replace('export class', 'window.SUIOffcanvas = class');
 
 const LISTINGS = [

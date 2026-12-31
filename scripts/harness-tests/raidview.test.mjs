@@ -1126,6 +1126,46 @@ check('pipRequestHide forgets the struct immediately (no stale re-show)', RV._pi
   check('…and the struct it protected is marked with nothing',
     !blocked.some((e) => e.structId === '5-js' && e.badge), names(blocked).join(' '));
 
+  // A volley of several projectiles plays once, from its last row. Read off the
+  // game's own captured fights, and compared with the game's own function.
+  {
+    const listener = readFileSync(resolve(repo, 'structs-webapp/src/js/grass_listeners/StructListener.js'), 'utf8');
+    const body = /\n  getVolleyResults\(shotDetails\) \{\n([\s\S]*?)\n  \}\n/.exec(listener);
+    check('the game still reduces a volley to one row before playing it', !!body && /of this\.getVolleyResults\(messageData\.detail\.eventAttackShotDetail\)/.test(listener));
+    const theirs = new Function('shotDetails', body ? body[1] : 'return [];');
+    const fights = (f) => JSON.parse(readFileSync(resolve(repo, 'structs-webapp/tools/proto', f), 'utf8')).fixtures;
+    const runs = fights('combat-attack-run.json');
+    const all = runs.map((f) => [f.name, f.detail]).concat(fights('combat-v022.json').map((f) => [f.name,
+      JSON.parse(f.event.attributes.find((r) => r.key === 'eventAttackDetail').value)]));
+    const differ = all.filter(([, x]) => { const s = x.eventAttackShotDetail, a = theirs(s), b = RV.volleyResults(s); return a.length !== b.length || a.some((r, i) => r !== b[i]); }).map(([n]) => n);
+    check('our volleys are the game\'s, in every captured fight', all.length >= 16 && !differ.length, all.length + ' ' + differ.join(' '));
+    // The captured fights never end a volley on a row with no outcome (every shot missed), so each condition is also
+    // tried alone: a pair of rows for every mix of target, health, damage, evasion and counters.
+    const mix = [];
+    for (const tgt of ['5-1', '5-2']) for (const hp of ['3', '2']) for (const odd of [{}, { damage: '1' }, { evaded: true }, { evadedByPlanetaryDefenses: true }, { targetCountered: true }, { eventAttackDefenderCounterDetail: [{}] }]) {
+      const row = (o) => ({ targetStructId: '5-1', targetHealthBefore: '3', damage: '0', evaded: false, evadedByPlanetaryDefenses: false, targetCountered: false, eventAttackDefenderCounterDetail: [], ...o });
+      mix.push([row(odd), row({ targetStructId: tgt, targetHealthBefore: hp })]);
+    }
+    const off = mix.filter((p) => theirs(p).length !== RV.volleyResults(p).length);
+    check('…and for each condition on its own', mix.length === 24 && mix.some((p) => theirs(p).length === 1) && !off.length, JSON.stringify(off[0]));
+    for (const { name, detail } of runs) {
+      const last = detail.eventAttackShotDetail.at(-1), atk = detail.attackerStructId, tgt = last.targetStructId;
+      const guard = last.eventAttackDefenderCounterDetail[0], hurt = last.blocked ? last.blockedByStructId : tgt;
+      const board = {
+        [atk]: { id: atk, type_name: 'Starfighter', type_slug: 'starfighter', category: 'fleet', ambit: 'space' },
+        [guard.counterByStructId]: { id: guard.counterByStructId, type_name: guard.counterByStructType, type_slug: 'frigate', category: 'fleet', ambit: guard.counterByStructOperatingAmbit },
+        [tgt]: { id: tgt, type_name: last.targetStructType, type_slug: 'battleship', category: 'fleet', ambit: 'space' },
+      };
+      const plan = RV.planAttack({ attacker_id: atk, attacker_type: detail.attackerStructType, attacker_ambit: detail.attackerStructOperatingAmbit, weapon: detail.weaponSystem,
+        attacker_health_before: Number(detail.attackerHealthBefore), attacker_health_after: Number(detail.attackerHealthAfter), shots: detail.eventAttackShotDetail }, board);
+      const got = plan.map((e) => e.structId + ':' + e.names[0]);
+      check(`${name}: the defender's counter, then one attack, its damage, and the target's counter`,
+        got.length === 6 && got[0] === guard.counterByStructId + ':ATTACK_PRIMARY_WEAPON' && plan[1].structId === atk
+        && got[2] === atk + ':ATTACK_SECONDARY_WEAPON' && got[3] === hurt + ':IMPACT_HORIZONTAL_GATLING'
+        && got[4] === tgt + ':ATTACK_SECONDARY_WEAPON' && plan[5].structId === atk && plan[5].healthAfter === Number(detail.attackerHealthAfter), got.join(' '));
+    }
+  }
+
   // The art every badge names has to be in the synced icon set, or the mark
   // is a broken image at the moment the player most wants to read it.
   for (const icon of ['icon-counter-attack', 'icon-defender-counter', 'icon-defender-block']) {

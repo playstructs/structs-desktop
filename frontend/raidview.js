@@ -3465,8 +3465,27 @@
     BLOCK: 'icon-defender-block',
   };
 
+  /* A weapon that fires several projectiles (the Starfighter's Attack Run)
+   * writes one row for each, and only the volley's LAST row carries the
+   * counters and the damage. Played row by row, the attack showed before the
+   * counters that came first, once per projectile, so keep the last row alone
+   * (StructListener.getVolleyResults, webapp b5278f3d). A row that leads up to
+   * it has no outcome of its own, and the next row has the same target at the
+   * same starting health. */
+  function volleyResults(shots) {
+    return (shots || []).filter(function (shot, i) {
+      var next = shots[i + 1];
+      return !(next
+        && next.targetStructId === shot.targetStructId
+        && numOf(next.targetHealthBefore) === numOf(shot.targetHealthBefore)
+        && !truthy(shot.evaded) && !truthy(shot.evadedByPlanetaryDefenses) && !truthy(shot.targetCountered)
+        && !(shot.eventAttackDefenderCounterDetail || []).length
+        && !numOf(shot.damage));
+    });
+  }
+
   /* One attack row → the ordered animation events, sequenced exactly as the
-   * game's StructListener does per shot:
+   * game's StructListener does per volley:
    *   (a) each defender counter: its weapon animation, then the attacker's
    *       impact (and destroy if it killed the attacker);
    *   (b) the attacker's own weapon animation — unless (a) just killed it;
@@ -3521,7 +3540,7 @@
       }
     }
 
-    (attack.shots || []).forEach(function (shot) {
+    volleyResults(attack.shots).forEach(function (shot) {
       (shot.eventAttackDefenderCounterDetail || []).forEach(function (c) {
         var cs = structsById[c.counterByStructId];
         attackAnim(c.counterByStructId, cs && cs.type_slug, c.counterByStructWeaponSystem, true,
@@ -4870,7 +4889,7 @@
     // Bounded id matching — the prefix-collision guard the comms panel needs.
     mentionsObject: mentionsObject,
     resolveShotAnimation: resolveShotAnimation,
-    planAttack: planAttack,
+    planAttack: planAttack, volleyResults: volleyResults,
     flipsLayer: flipsLayer,
     EVADE_ART: EVADE_ART,
     lottiePath: lottiePath,
