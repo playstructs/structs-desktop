@@ -994,6 +994,7 @@ verify_contract "$TUT" "REPLAY_KEY = 'tutorialReplay'" "TutorialMode replay flag
 verify_contract "$TUT" "PLAYER_ENERGY_KEY = 'tutorialPlayerEnergy'" "TutorialMode energy hand-off key"
 verify_contract "$TUT" "PLAYER_ENERGY_FIELDS = ['load', 'structs_load', 'capacity', 'connection_capacity']" \
   "TutorialMode energy hand-off fields"
+verify_contract "$TUT" "PLAYER_PFP_KEY = 'tutorialPlayerPfp'" "TutorialMode portrait hand-off key"
 # The offer itself. structs-config.js dropped its own re-offer on the strength of
 # these two: the decision helper, and the boot call site that reaches a logged-in
 # player. Losing either would offer nobody, silently, which is the one failure

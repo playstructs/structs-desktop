@@ -157,13 +157,14 @@ function boot(opts = {}) {
     calls.logs.some((m) => m && m.indexOf('launched Combat Training') > -1));
 }
 {
-  console.log('launch() with no energy figures to pass on');
-  const { w } = boot({ energy: null, session: { tutorialPlayerEnergy: '{"load":99}' } });
+  console.log('launch() with no player to pass on');
+  const { w } = boot({ energy: null, session: { tutorialPlayerEnergy: '{"load":99}', tutorialPlayerPfp: '{"head":9}' } });
   w.StructsTutorial.launch();
   // Leaving a previous player's figures behind would show them in the
   // simulation; TutorialWorld falls back to its own defaults when the key is gone.
   check('  drops a stale hand-off rather than passing on the wrong numbers',
     w.sessionStorage.getItem('tutorialPlayerEnergy') === null);
+  check('  and a stale portrait with it', w.sessionStorage.getItem('tutorialPlayerPfp') === null);
   check('  and still starts', w.sessionStorage.getItem('tutorialActive') === '1');
 }
 {
@@ -186,6 +187,43 @@ function boot(opts = {}) {
   w.StructsTutorial.launch();
   check('  so the menu\'s `replay() || launch()` still reaches the tutorial',
     w.sessionStorage.getItem('tutorialActive') === '1');
+}
+
+// ── the portrait hand-off, beside the game's own ────────────────────────────
+// Without it the simulation draws a random face in place of the player's (webapp
+// 9368f227). The game's own rememberPlayerPfp/getPlayerPfp run here, so this
+// compares what each side stores and what the simulation would then read.
+{
+  console.log('launch() hands over the player\'s portrait as the game does');
+  const js = resolve(repo, 'structs-webapp', 'src', 'js');
+  const plain = (f) => readFileSync(resolve(js, f), 'utf8')
+    .replace(/^import .*$/gm, '').replace(/^export /gm, '');
+  const store = new Map();
+  const session = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => { store.set(k, String(v)); },
+    removeItem: (k) => { store.delete(k); },
+  };
+  const Game = new Function('sessionStorage',
+    plain('models/PfpClientRenderAttributes.js') + plain('tutorial/TutorialMode.js') + 'return TutorialMode;')(session);
+
+  const full = { head: 3, neck: 2, body: 5, arms: 7, background: 1 };
+  for (const [name, pfp] of [['a full portrait', full], ['parts in another order', { background: 1, arms: 7, head: 3, neck: 2, body: 5 }],
+    ['one with parts missing', { head: 3 }], ['one that is still JSON text', JSON.stringify(full)],
+    ['no portrait', null], ['a field that never arrived', undefined], ['text that is not JSON', 'nope']]) {
+    store.clear();
+    const player = { load: 1, pfp_client_render_attributes: pfp };
+    Game.rememberPlayerPfp(player);
+    const theirs = session.getItem(Game.PLAYER_PFP_KEY);
+    const { w } = boot({ energy: player });
+    w.StructsTutorial.launch();
+    const ours = w.sessionStorage.getItem('tutorialPlayerPfp');
+    check('  ' + name + ' is stored exactly as the game stores it', ours !== null && ours === theirs, ours + ' vs ' + theirs);
+  }
+  store.clear();
+  check('  and only a missing key means a random face', Game.getPlayerPfp() === undefined);
+  session.setItem(Game.PLAYER_PFP_KEY, 'null');
+  check('  a player without a portrait keeps the placeholder', Game.getPlayerPfp() === null);
 }
 
 // ── reading and clearing the webapp's own answer ────────────────────────────
@@ -236,6 +274,7 @@ function boot(opts = {}) {
   } else {
     for (const [name, key] of [['active', 'tutorialActive'], ['exited', 'tutorialExited'],
       ['replay', 'tutorialReplay'], ['energy', 'tutorialPlayerEnergy'],
+      ['portrait', 'tutorialPlayerPfp'],
       ['started', 'tutorialStarted'], ['skipped', 'tutorialSkipped']]) {
       check('  ' + name + ' key \'' + key + '\' is declared by the game',
         game.indexOf("'" + key + "'") > -1 && block.indexOf("'" + key + "'") > -1);

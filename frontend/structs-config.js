@@ -4687,7 +4687,7 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
   // nobody. The one thing upstream has no equivalent of is the desktop app's own
   // way in — Help ▸ Combat Training — so that is all that stays here.
   (function () {
-    // TutorialMode's session flags and energy hand-off. The bundle keeps the
+    // TutorialMode's session flags and its two hand-offs. The bundle keeps the
     // class module-private, so these are mirrored by value; apply-patches.sh
     // fails the build if TutorialMode stops declaring any of them.
     var ACTIVE_KEY = 'tutorialActive';
@@ -4695,6 +4695,8 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
     var REPLAY_KEY = 'tutorialReplay';
     var ENERGY_KEY = 'tutorialPlayerEnergy';
     var ENERGY_FIELDS = ['load', 'structs_load', 'capacity', 'connection_capacity'];
+    var PFP_KEY = 'tutorialPlayerPfp';
+    var PFP_PARTS = ['head', 'neck', 'body', 'arms', 'background'];
     // Upstream's durable record of whether this install has answered the offer.
     // Per install, not per player: localStorage, with no player id in the key.
     var STARTED_KEY = 'tutorialStarted';
@@ -4713,6 +4715,22 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
         var kp = window.gameState && window.gameState.keyPlayers && window.gameState.keyPlayers.player;
         return (kp && kp.id) || null;
       } catch (e) { return null; }
+    }
+
+    /**
+     * The portrait as TutorialMode.rememberPlayerPfp stores it. A player without
+     * one is the string 'null', which keeps the placeholder; only a missing key
+     * makes the simulation draw a random face (webapp 9368f227).
+     */
+    function portraitJson(player) {
+      var pfp = player.pfp_client_render_attributes;
+      if (typeof pfp === 'string') {
+        try { pfp = JSON.parse(pfp); } catch (e) { pfp = null; }
+      }
+      if (!pfp || typeof pfp !== 'object') return 'null';
+      var parts = {};
+      PFP_PARTS.forEach(function (k) { parts[k] = pfp[k] === undefined ? null : pfp[k]; });
+      return JSON.stringify(parts);
     }
 
     /**
@@ -4755,8 +4773,8 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       /**
        * Opens the webapp's own replay confirmation (Account ▸ Combat Tutorial),
        * so the menu entry and the in-game one are a single path into
-       * TutorialMode.launch(true) — which carries the player's energy into the
-       * simulation and marks the run as a replay. This is what the menu calls.
+       * TutorialMode.launch(true) — which carries the player's energy and
+       * portrait into the simulation and marks the run as a replay. This is what the menu calls.
        */
       replay: function () {
         /* Not before a player is signed in. The Help menu is there from the
@@ -4774,8 +4792,8 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
       },
       /**
        * Starts the tutorial directly, mirroring TutorialMode.launch(true),
-       * energy hand-off included, so the simulation shows the player's own
-       * figures rather than made-up ones. Prefer replay(); this is the fallback
+       * both hand-offs included, so the simulation shows the player's own
+       * figures and face rather than made-up ones. Prefer replay(); this is the fallback
        * for a window whose game menu is not wired up.
        */
       launch: function () {
@@ -4800,8 +4818,10 @@ if (window.__STRUCTS_CONFIG__ && window.__TAURI__) {
             var energy = {};
             ENERGY_FIELDS.forEach(function (f) { energy[f] = parseInt('' + (p[f] || 0), 10) || 0; });
             sessionStorage.setItem(ENERGY_KEY, JSON.stringify(energy));
+            sessionStorage.setItem(PFP_KEY, portraitJson(p));
           } else {
             sessionStorage.removeItem(ENERGY_KEY);
+            sessionStorage.removeItem(PFP_KEY);
           }
           sessionStorage.setItem(ACTIVE_KEY, '1');
           // Anyone reaching the tutorial from this menu is already in the game,
